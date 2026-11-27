@@ -23,6 +23,12 @@ export class SkateGame {
   private trickShuvit = false;
   private trickTreflip = false;
 
+  // Dual-thumb mobile virtual joystick & grab/manual hold state
+  private stickX = 0; // -1 (left) .. +1 (right)
+  private stickY = 0; // -1 (up/forward) .. +1 (down/brake)
+  private touchGrabHeld = false;
+  private readonly isCoarseTouch: boolean;
+
   private started = false;
   private rafId = 0;
   private lastTime = performance.now();
@@ -39,15 +45,18 @@ export class SkateGame {
   constructor(container: HTMLElement, onTelemetry: (t: GameTelemetry) => void) {
     this.container = container;
     this.onTelemetry = onTelemetry;
+    this.isCoarseTouch =
+      window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !this.isCoarseTouch,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = this.isCoarseTouch ? 1.65 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -88,7 +97,8 @@ export class SkateGame {
     const sun = new THREE.DirectionalLight('#fff2d6', 2.25);
     sun.position.set(-54, 48, -58);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    const shadowRes = this.isCoarseTouch ? 1024 : 2048;
+    sun.shadow.mapSize.set(shadowRes, shadowRes);
     sun.shadow.camera.near = 10;
     sun.shadow.camera.far = 190;
     sun.shadow.camera.left = -62;
@@ -105,16 +115,29 @@ export class SkateGame {
     this.scene.add(rim);
   }
 
+  private vibrate(ms: number): void {
+    if (this.isCoarseTouch && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        // Ignore browsers blocking vibration
+      }
+    }
+  }
+
   public dropIn(): void {
     this.started = true;
     this.audio.unlock();
+    this.vibrate(14);
   }
 
   public resetPosition(): void {
     this.skater.reset();
+    this.vibrate(12);
   }
 
   public cycleCamera(): CameraMode {
+    this.vibrate(8);
     return this.cameraRig.cycleMode();
   }
 
@@ -125,20 +148,36 @@ export class SkateGame {
     return next;
   }
 
+  public setAnalogStick(x: number, y: number): void {
+    this.stickX = Math.max(-1, Math.min(1, x));
+    this.stickY = Math.max(-1, Math.min(1, y));
+  }
+
+  public setTouchGrab(active: boolean): void {
+    if (!this.started && active) this.dropIn();
+    this.touchGrabHeld = active;
+    if (active) this.vibrate(8);
+  }
+
   public triggerTouchAction(action: 'jumpStart' | 'jumpEnd' | 'kickflip' | 'shuvit' | 'treflip'): void {
     if (!this.started) this.dropIn();
     if (action === 'jumpStart') {
       this.keys.add('Space');
       this.jumpJustPressed = true;
+      this.vibrate(10);
     } else if (action === 'jumpEnd') {
       this.keys.delete('Space');
       this.jumpJustReleased = true;
+      this.vibrate(14);
     } else if (action === 'kickflip') {
       this.trickKickflip = true;
+      this.vibrate(10);
     } else if (action === 'shuvit') {
       this.trickShuvit = true;
+      this.vibrate(10);
     } else if (action === 'treflip') {
       this.trickTreflip = true;
+      this.vibrate(14);
     }
   }
 
@@ -164,11 +203,18 @@ export class SkateGame {
         this.fpsTimer = 0;
       }
 
+      // Stick pushed upward (-Y < -0.22) accelerates smoothly; pulled down (+Y > 0.48) brakes/powerslides!
+      const stickForward = this.stickY < -0.22;
+      const stickBrake = this.stickY > 0.48;
+      // Steer left is positive (+1), steer right is negative (-1) -> invert stickX
+      const analogSteer = Math.abs(this.stickX) > 0.08 ? -this.stickX : 0;
+
       const input: ControlInput = {
-        forward: this.keys.has('KeyW') || this.keys.has('ArrowUp'),
-        brake: this.keys.has('KeyS') || this.keys.has('ArrowDown'),
+        forward: this.keys.has('KeyW') || this.keys.has('ArrowUp') || stickForward,
+        brake: this.keys.has('KeyS') || this.keys.has('ArrowDown') || stickBrake,
         left: this.keys.has('KeyA') || this.keys.has('ArrowLeft'),
         right: this.keys.has('KeyD') || this.keys.has('ArrowRight'),
+        analogSteer,
         jumpHeld: this.keys.has('Space'),
         jumpJustPressed: this.jumpJustPressed,
         jumpJustReleased: this.jumpJustReleased,
@@ -176,6 +222,7 @@ export class SkateGame {
         trickShuvit: this.trickShuvit,
         trickTreflip: this.trickTreflip,
         grabOrManualHeld:
+          this.touchGrabHeld ||
           this.keys.has('ShiftLeft') ||
           this.keys.has('ShiftRight') ||
           this.keys.has('KeyI'),
@@ -270,7 +317,8 @@ export class SkateGame {
   private handleResize(): void {
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = this.isCoarseTouch ? 1.65 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(width, height);
     this.cameraRig.resize(width / height);
   }

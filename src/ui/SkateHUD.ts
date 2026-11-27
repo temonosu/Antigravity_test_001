@@ -25,6 +25,11 @@ export class SkateHUD {
   private readonly comboMult: HTMLElement;
   private readonly eventBanner: HTMLElement;
 
+  private readonly touchJumpLabel: HTMLElement | null;
+  private stickPointerId: number | null = null;
+  private stickOriginX = 0;
+  private stickOriginY = 0;
+
   private lastEventTimestamp = 0;
   private eventHideTimer: number | null = null;
   private guideVisible = true;
@@ -52,9 +57,26 @@ export class SkateHUD {
     this.comboPoints = document.getElementById('combo-points')!;
     this.comboMult = document.getElementById('combo-mult')!;
     this.eventBanner = document.getElementById('event-banner')!;
+    this.touchJumpLabel = document.getElementById('touch-jump-label');
 
+    this.detectTouchDevice();
     this.bindControls();
     this.bindTouchControls();
+  }
+
+  private detectTouchDevice(): void {
+    const isTouch =
+      window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    if (isTouch) {
+      document.body.classList.add('is-touch-device');
+    }
+    window.addEventListener(
+      'touchstart',
+      () => {
+        document.body.classList.add('is-touch-device');
+      },
+      { once: true, passive: true }
+    );
   }
 
   private bindControls(): void {
@@ -91,40 +113,123 @@ export class SkateHUD {
   }
 
   private bindTouchControls(): void {
-    const bindHoldKey = (id: string, code: string) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        this.game.setVirtualKey(code, true);
-      });
-      const release = () => this.game.setVirtualKey(code, false);
-      el.addEventListener('pointerup', release);
-      el.addEventListener('pointercancel', release);
-      el.addEventListener('pointerleave', release);
+    // 1. Left-Thumb Multi-Touch Analog Virtual Joystick (pointer capture keeps steering rock-solid!)
+    const stickZone = document.getElementById('touch-stick-zone');
+    const stickBase = document.getElementById('touch-stick-base');
+    const stickKnob = document.getElementById('touch-stick-knob');
+    const maxRadius = 48;
+
+    const resetStick = () => {
+      this.stickPointerId = null;
+      this.game.setAnalogStick(0, 0);
+      stickBase?.classList.remove('is-active');
+      if (stickKnob) {
+        stickKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+      }
     };
 
-    bindHoldKey('touch-left', 'KeyA');
-    bindHoldKey('touch-up', 'KeyW');
-    bindHoldKey('touch-right', 'KeyD');
+    if (stickZone && stickBase && stickKnob) {
+      stickZone.addEventListener('pointerdown', (e) => {
+        if (this.stickPointerId !== null) return;
+        e.preventDefault();
+        this.stickPointerId = e.pointerId;
+        stickZone.setPointerCapture(e.pointerId);
 
+        const rect = stickBase.getBoundingClientRect();
+        this.stickOriginX = rect.left + rect.width * 0.5;
+        this.stickOriginY = rect.top + rect.height * 0.5;
+        stickBase.classList.add('is-active');
+
+        const dx = e.clientX - this.stickOriginX;
+        const dy = e.clientY - this.stickOriginY;
+        const dist = Math.hypot(dx, dy);
+        const clamped = Math.min(maxRadius, dist);
+        const angle = Math.atan2(dy, dx);
+        const kx = dist > 1 ? Math.cos(angle) * clamped : 0;
+        const ky = dist > 1 ? Math.sin(angle) * clamped : 0;
+        stickKnob.style.transform = `translate3d(${kx}px, ${ky}px, 0px)`;
+        this.game.setAnalogStick(kx / maxRadius, ky / maxRadius);
+      });
+
+      stickZone.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== this.stickPointerId) return;
+        e.preventDefault();
+        const dx = e.clientX - this.stickOriginX;
+        const dy = e.clientY - this.stickOriginY;
+        const dist = Math.hypot(dx, dy);
+        const clamped = Math.min(maxRadius, dist);
+        const angle = Math.atan2(dy, dx);
+        const kx = dist > 1 ? Math.cos(angle) * clamped : 0;
+        const ky = dist > 1 ? Math.sin(angle) * clamped : 0;
+        stickKnob.style.transform = `translate3d(${kx}px, ${ky}px, 0px)`;
+        this.game.setAnalogStick(kx / maxRadius, ky / maxRadius);
+      });
+
+      stickZone.addEventListener('pointerup', (e) => {
+        if (e.pointerId === this.stickPointerId) resetStick();
+      });
+      stickZone.addEventListener('pointercancel', (e) => {
+        if (e.pointerId === this.stickPointerId) resetStick();
+      });
+    }
+
+    // 2. Right-Thumb Primary Ollie / Air-Kick Button (Hold -> Charge -> Release!)
     const jumpBtn = document.getElementById('touch-jump');
-    jumpBtn?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.game.triggerTouchAction('jumpStart');
-    });
-    const endJump = () => this.game.triggerTouchAction('jumpEnd');
-    jumpBtn?.addEventListener('pointerup', endJump);
-    jumpBtn?.addEventListener('pointercancel', endJump);
+    if (jumpBtn) {
+      let jumpPtr: number | null = null;
+      jumpBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        jumpPtr = e.pointerId;
+        jumpBtn.setPointerCapture(e.pointerId);
+        jumpBtn.classList.add('is-pressed');
+        this.game.triggerTouchAction('jumpStart');
+      });
+      const releaseJump = (e: PointerEvent) => {
+        if (e.pointerId !== jumpPtr) return;
+        jumpPtr = null;
+        jumpBtn.classList.remove('is-pressed');
+        this.game.triggerTouchAction('jumpEnd');
+      };
+      jumpBtn.addEventListener('pointerup', releaseJump);
+      jumpBtn.addEventListener('pointercancel', releaseJump);
+    }
 
-    document.getElementById('touch-flip')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.game.triggerTouchAction('kickflip');
-    });
-    document.getElementById('touch-tre')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.game.triggerTouchAction('treflip');
-    });
+    // 3. Right-Thumb Flip / Shuvit / 360 Treflip Tap Pads
+    const bindTrickTap = (id: string, action: 'kickflip' | 'shuvit' | 'treflip') => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        btn.classList.add('is-pressed');
+        this.game.triggerTouchAction(action);
+        window.setTimeout(() => btn.classList.remove('is-pressed'), 130);
+      });
+    };
+
+    bindTrickTap('touch-flip', 'kickflip');
+    bindTrickTap('touch-shuv', 'shuvit');
+    bindTrickTap('touch-tre', 'treflip');
+
+    // 4. Right-Thumb Hold Button for Indy Grab (air) & Manual (ground/landing)
+    const grabBtn = document.getElementById('touch-grab');
+    if (grabBtn) {
+      let grabPtr: number | null = null;
+      grabBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        grabPtr = e.pointerId;
+        grabBtn.setPointerCapture(e.pointerId);
+        grabBtn.classList.add('is-pressed');
+        this.game.setTouchGrab(true);
+      });
+      const releaseGrab = (e: PointerEvent) => {
+        if (e.pointerId !== grabPtr) return;
+        grabPtr = null;
+        grabBtn.classList.remove('is-pressed');
+        this.game.setTouchGrab(false);
+      };
+      grabBtn.addEventListener('pointerup', releaseGrab);
+      grabBtn.addEventListener('pointercancel', releaseGrab);
+    }
   }
 
   public update(t: GameTelemetry): void {
@@ -140,6 +245,10 @@ export class SkateHUD {
     this.speedVal.classList.toggle('is-boosting', t.boosting);
     this.camLabel.textContent = t.cameraMode.toUpperCase();
     this.btnMute.textContent = t.muted ? 'SFX OFF' : 'SFX ON';
+
+    if (this.touchJumpLabel) {
+      this.touchJumpLabel.textContent = t.mode === 'air' ? 'AIR!' : 'OLLIE';
+    }
 
     // Ollie charge bar
     const showCharge = t.ollieCharge > 0.03 && (t.mode === 'ground' || t.mode === 'manual');

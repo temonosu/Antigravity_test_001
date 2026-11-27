@@ -2,11 +2,17 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#14151a" />
     <title>KICKFLOW // 01 — 3D Skateboard Free Skate</title>
     <meta
       name="description"
-      content="Tactile 3D Three.js skateboarding game in a golden-hour concrete skate plaza with custom skateboard & skater models, flip tricks, rail grinds, manuals, and procedural skate audio."
+      content="Tactile 3D Three.js skateboarding game in a colorful pop-art skate city with custom skateboard & skater models, flip tricks, skyline rail grinds, bouncy awnings, and procedural skate audio."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -18,7 +24,7 @@
   </head>
   <body>
     <main id="app">
-      <!-- Full-bleed 3D Skate Plaza Viewport -->
+      <!-- Full-bleed 3D Skate City Viewport -->
       <div id="canvas-root" aria-label="3D Skateboard Game Viewport"></div>
 
       <!-- Title / Drop-In Overlay (disappears on Drop In) -->
@@ -31,10 +37,11 @@
           </p>
 
           <button id="btn-drop-in" class="btn-primary" type="button">
-            DROP IN <span class="key-chip">SPACE</span>
+            DROP IN <span class="key-chip desktop-only">SPACE</span>
           </button>
 
-          <div class="title-controls-grid" aria-label="Basic controls">
+          <!-- Desktop Controls Legend -->
+          <div class="title-controls-grid desktop-only" aria-label="Keyboard controls">
             <div class="ctrl-item">
               <span class="ctrl-key">W A S D / ↑↓←→</span>
               <span class="ctrl-lbl">プッシュ・カーブ・ブレーキ</span>
@@ -52,6 +59,26 @@
               <span class="ctrl-lbl">乗るだけで屋上へ大ジャンプ＆ターボ加速！</span>
             </div>
           </div>
+
+          <!-- Mobile Touch Controls Legend -->
+          <div class="title-controls-grid touch-only" aria-label="Touch controls">
+            <div class="ctrl-item">
+              <span class="ctrl-key">左アナログスティック</span>
+              <span class="ctrl-lbl">上へ倒してプッシュ・左右でカーブ＆スピン・下でブレーキ</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="ctrl-key">右 OLLIE ボタン（長押し→離す）</span>
+              <span class="ctrl-lbl">オーリー＆空中で再タップすると2段ジャンプ！</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="ctrl-key">FLIP / SHUV / 360 / GRAB</span>
+              <span class="ctrl-lbl">空中でフリップ＆グラブ、地上で長押しマニュアル</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="ctrl-key">BOING 屋根＆シアンレール</span>
+              <span class="ctrl-lbl">跳ねるお店の日よけから屋上＆空中レールへ！</span>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -66,12 +93,12 @@
             </div>
             <span class="sep-v" aria-hidden="true"></span>
             <div class="stat-block">
-              <span class="stat-label">FLOW RINGS</span>
+              <span class="stat-label">RINGS</span>
               <span id="rings-val" class="stat-value stat-gold">0 / 16</span>
             </div>
-            <span class="sep-v" aria-hidden="true"></span>
-            <div class="stat-block">
-              <span class="stat-label">BEST COMBO</span>
+            <span class="sep-v hide-xs" aria-hidden="true"></span>
+            <div class="stat-block hide-xs">
+              <span class="stat-label">BEST</span>
               <span id="best-val" class="stat-value stat-dim">0</span>
             </div>
             <span class="sep-v" aria-hidden="true"></span>
@@ -84,15 +111,15 @@
           <!-- Utility Buttons -->
           <div class="utility-bar">
             <button id="btn-cam" class="hud-btn" type="button" title="Switch Camera [V]">
-              CAM: <span id="cam-label">FOLLOW</span>
+              <span class="hide-xs">CAM: </span><span id="cam-label">FOLLOW</span>
             </button>
             <button id="btn-reset" class="hud-btn" type="button" title="Reset Position [R]">
-              RESET [R]
+              <span class="hide-xs">RESET</span><span class="show-xs">↺</span>
             </button>
             <button id="btn-mute" class="hud-btn" type="button" title="Toggle Sound [M]">
               SFX ON
             </button>
-            <button id="btn-help" class="hud-btn is-active" type="button" title="Toggle Controls Guide [H]">
+            <button id="btn-help" class="hud-btn is-active desktop-only" type="button" title="Toggle Controls Guide [H]">
               GUIDE
             </button>
           </div>
@@ -102,7 +129,7 @@
         <section class="trick-stage" aria-live="polite">
           <!-- Grind / Manual Balance Gauge -->
           <div id="balance-wrap" class="balance-wrap" aria-hidden="true">
-            <span class="balance-tag">BALANCE · A / D</span>
+            <span class="balance-tag">BALANCE</span>
             <div class="balance-track">
               <div class="balance-center-mark"></div>
               <div id="balance-needle" class="balance-needle"></div>
@@ -129,8 +156,8 @@
           <div id="event-banner" class="event-banner"></div>
         </section>
 
-        <!-- Compact Controls Guide Card (bottom-right) -->
-        <aside id="guide-card" class="guide-card" aria-label="Trick controls">
+        <!-- Compact Controls Guide Card (desktop bottom-right) -->
+        <aside id="guide-card" class="guide-card desktop-only" aria-label="Trick controls">
           <div class="guide-row"><span>PUSH / CARVE</span><kbd>W A S D</kbd></div>
           <div class="guide-row"><span>OLLIE / AIR KICK</span><kbd>SPACE ×2</kbd></div>
           <div class="guide-row"><span>FLIP / SHUV / TRE</span><kbd>J / K / L</kbd></div>
@@ -140,17 +167,30 @@
           <div class="guide-row"><span>CAMERA ANGLE</span><kbd>V</kbd></div>
         </aside>
 
-        <!-- Touch Controls (Mobile / Tablet only) -->
-        <div class="touch-controls" aria-label="Touch controls">
-          <div class="touch-pad-left">
-            <button id="touch-left" class="touch-btn" type="button">◀</button>
-            <button id="touch-up" class="touch-btn" type="button">PUSH</button>
-            <button id="touch-right" class="touch-btn" type="button">▶</button>
+        <!-- Dual-Thumb Mobile Touch Controls (Floating Virtual Stick + Radial Action Arc) -->
+        <div class="touch-controls" aria-label="Mobile touch controls">
+          <!-- Left Thumb: Floating Analog Virtual Joystick -->
+          <div id="touch-stick-zone" class="touch-stick-zone">
+            <div id="touch-stick-base" class="touch-stick-base">
+              <span class="stick-hint stick-up">PUSH</span>
+              <span class="stick-hint stick-down">SLIDE</span>
+              <div id="touch-stick-knob" class="touch-stick-knob"></div>
+            </div>
           </div>
-          <div class="touch-pad-right">
-            <button id="touch-flip" class="touch-btn touch-trick" type="button">FLIP</button>
-            <button id="touch-tre" class="touch-btn touch-trick" type="button">360</button>
-            <button id="touch-jump" class="touch-btn touch-jump" type="button">OLLIE</button>
+
+          <!-- Right Thumb: Radial Action Arc -->
+          <div class="touch-action-arc">
+            <button id="touch-grab" class="arc-btn arc-grab" type="button">
+              <span>GRAB</span>
+              <small>MAN</small>
+            </button>
+            <button id="touch-flip" class="arc-btn arc-flip" type="button">FLIP</button>
+            <button id="touch-shuv" class="arc-btn arc-shuv" type="button">SHUV</button>
+            <button id="touch-tre" class="arc-btn arc-tre" type="button">360</button>
+            <button id="touch-jump" class="arc-btn arc-jump" type="button">
+              <span id="touch-jump-label">OLLIE</span>
+              <small>HOLD</small>
+            </button>
           </div>
         </div>
       </div>

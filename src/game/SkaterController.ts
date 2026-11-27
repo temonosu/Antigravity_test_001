@@ -12,6 +12,8 @@ export interface ControlInput {
   brake: boolean;
   left: boolean;
   right: boolean;
+  /** Optional continuous analog steer (-1 = full right, +1 = full left) from virtual joystick */
+  analogSteer?: number;
   jumpHeld: boolean;
   jumpJustPressed: boolean;
   jumpJustReleased: boolean;
@@ -165,8 +167,10 @@ export class SkaterController {
       this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     }
 
-    const steerTarget = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-    this.steerSmoothed += (steerTarget - this.steerSmoothed) * Math.min(1, dt * 13);
+    const keySteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    const analog = input.analogSteer ?? 0;
+    const steerTarget = Math.abs(analog) > 0.04 ? analog : keySteer;
+    this.steerSmoothed += (steerTarget - this.steerSmoothed) * Math.min(1, dt * 14);
 
     if (this.mode === 'bail') {
       this.updateBail(dt);

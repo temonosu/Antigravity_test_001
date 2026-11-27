@@ -148,9 +148,10 @@ export class CameraRig {
     this.camera.position.copy(this.currentPos).add(shakeVec);
     this.camera.lookAt(this.currentLook);
 
-    // Speed-reactive FOV push
+    // Speed-reactive FOV push + portrait mobile aspect compensation
     const speedFov = Math.min(12, (speed / 22) * 11);
-    const targetFov = baseFov + speedFov;
+    const portraitBoost = this.camera.aspect < 0.95 ? Math.min(16, (0.95 - this.camera.aspect) * 34) : 0;
+    const targetFov = baseFov + speedFov + portraitBoost;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
       this.camera.updateProjectionMatrix();
