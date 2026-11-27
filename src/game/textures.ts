@@ -9,73 +9,127 @@ function makeCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRe
 }
 
 /**
- * Clean sunlit coastal urban terrazzo plaza concrete with subtle warm grid & aggregate.
+ * Downhill city avenue asphalt with turquoise bike lanes, crisp white curbs,
+ * and bold marigold dashed center lines (tiles continuously along the winding road!).
  */
-export function createConcreteTexture(): THREE.CanvasTexture {
+export function createCityRoadTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(512, 512);
 
-  ctx.fillStyle = '#ddd7cc';
+  // Sidewalks on outer edges (left 0..70, right 442..512)
+  ctx.fillStyle = '#e8e2d5';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle pastel terrazzo stone speckles
-  const speckColors = [
-    'rgba(255,255,255,0.22)',
-    'rgba(70,76,88,0.14)',
-    'rgba(255,90,40,0.09)',
-    'rgba(0,190,205,0.09)',
-  ];
-  for (let i = 0; i < 4200; i++) {
-    ctx.fillStyle = speckColors[i % speckColors.length];
-    const s = i % 9 === 0 ? 2.2 : 1.3;
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, s, s);
+  // Sidewalk tile seams
+  ctx.strokeStyle = 'rgba(70, 76, 90, 0.22)';
+  ctx.lineWidth = 2;
+  for (let y = 0; y < 512; y += 64) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(72, y);
+    ctx.moveTo(440, y);
+    ctx.lineTo(512, y);
+    ctx.stroke();
   }
 
-  // Crisp architectural paving joints
-  ctx.strokeStyle = 'rgba(65, 72, 84, 0.25)';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(0, 256);
-  ctx.lineTo(512, 256);
-  ctx.moveTo(256, 0);
-  ctx.lineTo(256, 512);
-  ctx.stroke();
+  // Painted turquoise bike lane stripes bordering the street
+  ctx.fillStyle = '#00b4c8';
+  ctx.fillRect(68, 0, 38, 512);
+  ctx.fillRect(406, 0, 38, 512);
+
+  // Crisp white curb/lane edge lines
+  ctx.fillStyle = '#fffaf0';
+  ctx.fillRect(106, 0, 8, 512);
+  ctx.fillRect(398, 0, 8, 512);
+
+  // Clean sunlit urban charcoal asphalt
+  ctx.fillStyle = '#2d3340';
+  ctx.fillRect(114, 0, 284, 512);
+
+  // Subtle asphalt aggregate texture
+  for (let i = 0; i < 3000; i++) {
+    const x = 114 + Math.random() * 284;
+    const y = Math.random() * 512;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(10,12,18,0.12)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Bold marigold yellow dashed center line
+  ctx.fillStyle = '#ffbe0b';
+  ctx.fillRect(250, 36, 12, 180);
+  ctx.fillRect(250, 292, 12, 180);
+
+  // Subtle dashed inner lane dividers
+  ctx.fillStyle = 'rgba(255, 250, 240, 0.35)';
+  for (const lx of [182, 326]) {
+    ctx.fillRect(lx, 64, 4, 110);
+    ctx.fillRect(lx, 320, 4, 110);
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(28, 28);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
 }
 
 /**
- * Crisp bright skatepark ramp concrete with subtle painted teal/coral architectural stripes.
+ * Electric Coral / Safety Orange Urban Launch Ramp texture:
+ * Looks like a construction steel plate / roadwork ramp / truck tailgate
+ * with unmistakable upward-pointing hazard chevrons ("JUMP HERE!").
  */
-export function createRampConcreteTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(512, 512);
-  ctx.fillStyle = '#ece6da';
-  ctx.fillRect(0, 0, 512, 512);
+export function createUrbanRampTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 512);
 
-  for (let i = 0; i < 2400; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(60,64,74,0.08)';
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, 1.5, 1.5);
+  // Bright electric coral steel plate base
+  ctx.fillStyle = '#ff5226';
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Subtle diamond-plate metal grip dots
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  for (let y = 16; y < 512; y += 24) {
+    for (let x = 16; x < 256; x += 24) {
+      ctx.fillRect(x, y, 4, 4);
+    }
   }
 
-  // Subtle architectural formwork seams
-  ctx.strokeStyle = 'rgba(72, 78, 92, 0.18)';
-  ctx.lineWidth = 2;
-  for (let y = 128; y < 512; y += 128) {
+  // Bold dark-charcoal & yellow hazard stripes on left/right edges
+  ctx.fillStyle = '#181b24';
+  ctx.fillRect(0, 0, 26, 512);
+  ctx.fillRect(230, 0, 26, 512);
+  ctx.fillStyle = '#ffbe0b';
+  for (let y = -32; y < 540; y += 48) {
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.lineTo(512, y);
+    ctx.lineTo(26, y + 18);
+    ctx.lineTo(26, y + 36);
+    ctx.lineTo(0, y + 18);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(230, y);
+    ctx.lineTo(256, y + 18);
+    ctx.lineTo(256, y + 36);
+    ctx.lineTo(230, y + 18);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Crisp upward cream launch arrows
+  ctx.strokeStyle = 'rgba(255, 250, 240, 0.92)';
+  ctx.lineWidth = 22;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const cy of [150, 350]) {
+    ctx.beginPath();
+    ctx.moveTo(64, cy + 44);
+    ctx.lineTo(128, cy - 22);
+    ctx.lineTo(192, cy + 44);
     ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 2);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
@@ -87,16 +141,14 @@ export function createRampConcreteTexture(): THREE.CanvasTexture {
 export function createBoostPadTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 512);
 
-  ctx.fillStyle = '#1b1d26';
+  ctx.fillStyle = '#181b26';
   ctx.fillRect(0, 0, 256, 512);
 
-  // Side glowing borders
   ctx.fillStyle = '#ff4d24';
   ctx.fillRect(0, 0, 18, 512);
   ctx.fillRect(238, 0, 18, 512);
 
-  // Triple forward-pointing chevrons (pointing toward -V / top of texture)
-  const colors = ['#ffbe0b', '#ff6a26', '#ff3b5c'];
+  const colors = ['#ffbe0b', '#ff6a26', '#00e5ff'];
   for (let i = 0; i < 3; i++) {
     const yBase = 135 + i * 145;
     ctx.strokeStyle = colors[i];
@@ -111,13 +163,15 @@ export function createBoostPadTexture(): THREE.CanvasTexture {
   }
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
 }
 
 /**
- * Vibrant striped shop awning texture for bouncy jump pads.
+ * Vibrant yellow-and-white striped bouncy awning / taxi bounce pad texture ("BOING!").
  */
 export function createAwningTexture(stripeColor: string): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 256);
@@ -127,16 +181,45 @@ export function createAwningTexture(stripeColor: string): THREE.CanvasTexture {
     ctx.fillStyle = i % 2 === 0 ? stripeColor : '#fffaf0';
     ctx.fillRect(i * w, 0, w, 256);
   }
-  // Bouncy target star badge in center
-  ctx.fillStyle = '#14161e';
+  ctx.fillStyle = '#151822';
   ctx.beginPath();
-  ctx.arc(128, 128, 36, 0, Math.PI * 2);
+  ctx.arc(128, 128, 42, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = '#ffbe0b';
+  ctx.lineWidth = 6;
+  ctx.stroke();
   ctx.fillStyle = '#ffbe0b';
   ctx.font = '700 22px "Space Grotesk", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('BOING', 128, 129);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Corrugated shipping container / overpass wall texture.
+ */
+export function createContainerTexture(baseHex: string, label: string): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(512, 256);
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Corrugated vertical ribs
+  for (let x = 0; x < 512; x += 24) {
+    ctx.fillStyle = 'rgba(0,0,0,0.14)';
+    ctx.fillRect(x, 0, 8, 256);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(x + 8, 0, 4, 256);
+  }
+
+  ctx.fillStyle = 'rgba(255, 250, 240, 0.9)';
+  ctx.font = '700 42px "Space Grotesk", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 256, 128);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -153,11 +236,9 @@ export function createBuildingFacadeTexture(
 ): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(512, 512);
 
-  // Main painted stucco/tile facade
   ctx.fillStyle = wallHex;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle architectural tile lines
   ctx.strokeStyle = 'rgba(20,24,34,0.08)';
   ctx.lineWidth = 2;
   for (let y = 0; y < 512; y += 32) {
@@ -167,7 +248,6 @@ export function createBuildingFacadeTexture(
     ctx.stroke();
   }
 
-  // Upper floor modern windows with sunny sky reflections
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 3; col++) {
       const wx = 44 + col * 150;
@@ -181,7 +261,6 @@ export function createBuildingFacadeTexture(
       ctx.fillStyle = grad;
       ctx.fillRect(wx, wy, 100, 76);
 
-      // Diagonal glass shine
       ctx.fillStyle = 'rgba(255,255,255,0.28)';
       ctx.beginPath();
       ctx.moveTo(wx + 12, wy);
@@ -193,7 +272,6 @@ export function createBuildingFacadeTexture(
     }
   }
 
-  // Vibrant shop signboard band
   ctx.fillStyle = '#161923';
   ctx.fillRect(22, 294, 468, 66);
   ctx.fillStyle = accentHex;
@@ -201,12 +279,11 @@ export function createBuildingFacadeTexture(
   ctx.fillRect(474, 294, 16, 66);
 
   ctx.fillStyle = '#fffaf0';
-  ctx.font = '700 34px "Space Grotesk", sans-serif';
+  ctx.font = '700 32px "Space Grotesk", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(shopName, 256, 328);
 
-  // Ground-floor glowing storefront glass showcase
   ctx.fillStyle = '#1d2230';
   ctx.fillRect(34, 380, 444, 132);
   const shopGrad = ctx.createLinearGradient(34, 380, 34, 512);
@@ -224,43 +301,53 @@ export function createBuildingFacadeTexture(
 }
 
 /**
- * Bold pop-art neon city billboard texture.
+ * Bold neon city archway / checkpoint / finish billboard texture.
  */
 export function createBillboardTexture(
   title: string,
   subtitle: string,
   bgHex: string,
-  accentHex: string
+  accentHex: string,
+  checkered = false
 ): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(512, 256);
 
   ctx.fillStyle = bgHex;
   ctx.fillRect(0, 0, 512, 256);
 
-  // Graphic pop diagonal accent
-  ctx.fillStyle = accentHex;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(145, 0);
-  ctx.lineTo(90, 256);
-  ctx.lineTo(0, 256);
-  ctx.closePath();
-  ctx.fill();
+  if (checkered) {
+    const sq = 32;
+    for (let y = 0; y < 44; y += sq) {
+      for (let x = 0; x < 512; x += sq) {
+        ctx.fillStyle = ((x / sq + y / sq) % 2 === 0) ? '#fffaf0' : '#141722';
+        ctx.fillRect(x, 0, sq, 28);
+        ctx.fillRect(x, 228, sq, 28);
+      }
+    }
+  } else {
+    ctx.fillStyle = accentHex;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(135, 0);
+    ctx.lineTo(82, 256);
+    ctx.lineTo(0, 256);
+    ctx.closePath();
+    ctx.fill();
+  }
 
-  // Outer crisp frame
   ctx.strokeStyle = '#fffaf0';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(12, 12, 488, 232);
+  ctx.lineWidth = 8;
+  ctx.strokeRect(10, 10, 492, 236);
 
   ctx.fillStyle = '#fffaf0';
   ctx.font = '700 44px "Space Grotesk", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title, 292, 108);
+  ctx.fillText(title, checkered ? 256 : 292, 108);
 
   ctx.fillStyle = '#ffbe0b';
   ctx.font = '700 22px "JetBrains Mono", monospace';
-  ctx.fillText(subtitle, 292, 174);
+  ctx.fillText(subtitle, checkered ? 256 : 292, 174);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -339,54 +426,10 @@ export function createDeckGraphicTexture(): THREE.CanvasTexture {
   ctx.fillText('KICKFLOW', 0, 0);
   ctx.fillStyle = '#ffbe0b';
   ctx.font = '600 13px "JetBrains Mono", monospace';
-  ctx.fillText('SOLAR DISTRICT // 01', 0, 22);
+  ctx.fillText('SOLAR HILLS // GP', 0, 22);
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
-/**
- * Vibrant pop-art street mural wall texture for city borders.
- */
-export function createMuralWallTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(1024, 256);
-
-  ctx.fillStyle = '#1d2233';
-  ctx.fillRect(0, 0, 1024, 256);
-
-  const ribbons = [
-    { color: '#ff4d24', y: 146, h: 46 },
-    { color: '#ffbe0b', y: 106, h: 28 },
-    { color: '#00c8d7', y: 196, h: 30 },
-  ];
-  for (const r of ribbons) {
-    ctx.fillStyle = r.color;
-    ctx.beginPath();
-    ctx.moveTo(0, r.y);
-    for (let x = 0; x <= 1024; x += 128) {
-      const wave = Math.sin((x / 1024) * Math.PI * 4) * 24;
-      ctx.lineTo(x, r.y + wave);
-    }
-    for (let x = 1024; x >= 0; x -= 128) {
-      const wave = Math.sin((x / 1024) * Math.PI * 4) * 24;
-      ctx.lineTo(x, r.y + wave + r.h);
-    }
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  ctx.fillStyle = '#fffaf0';
-  ctx.font = '700 44px "Space Grotesk", sans-serif';
-  ctx.fillText('SOLAR DISTRICT // 01', 42, 82);
-  ctx.fillText('FREE SKATE CITY', 610, 82);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(8, 1);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;

@@ -68,8 +68,15 @@ export interface FlowRing {
   phase: number;
 }
 
+export interface CheckpointGate {
+  index: number;
+  z: number;
+  label: string;
+  passed: boolean;
+}
+
 export interface ComboEvent {
-  type: 'bank' | 'bail' | 'clear';
+  type: 'bank' | 'bail' | 'clear' | 'checkpoint';
   score: number;
   multiplier: number;
   summary: string;
@@ -92,6 +99,12 @@ export interface GameTelemetry {
   ringsCollected: number;
   totalRings: number;
   boosting: boolean;
+  // Downhill City Race state
+  raceTime: number;
+  courseProgress: number; // 0..1
+  sector: number; // 1..4
+  finished: boolean;
+  finishRank: string;
   cameraMode: CameraMode;
   muted: boolean;
   fps: number;

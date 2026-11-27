@@ -5,11 +5,22 @@ export class SkateHUD {
   private readonly game: SkateGame;
 
   private readonly titleOverlay: HTMLElement;
+  private readonly finishOverlay: HTMLElement;
+  private readonly finishRank: HTMLElement;
+  private readonly finishTime: HTMLElement;
+  private readonly finishScore: HTMLElement;
+  private readonly finishRings: HTMLElement;
+
   private readonly hudEl: HTMLElement;
   private readonly scoreVal: HTMLElement;
   private readonly ringsVal: HTMLElement;
-  private readonly bestVal: HTMLElement;
+  private readonly timeVal: HTMLElement;
   private readonly speedVal: HTMLElement;
+  private readonly sectorLabel: HTMLElement;
+  private readonly raceFill: HTMLElement;
+  private readonly raceMarker: HTMLElement;
+  private readonly racePct: HTMLElement;
+
   private readonly camLabel: HTMLElement;
   private readonly btnMute: HTMLButtonElement;
   private readonly btnHelp: HTMLButtonElement;
@@ -38,11 +49,22 @@ export class SkateHUD {
     this.game = game;
 
     this.titleOverlay = document.getElementById('title-overlay')!;
+    this.finishOverlay = document.getElementById('finish-overlay')!;
+    this.finishRank = document.getElementById('finish-rank')!;
+    this.finishTime = document.getElementById('finish-time')!;
+    this.finishScore = document.getElementById('finish-score')!;
+    this.finishRings = document.getElementById('finish-rings')!;
+
     this.hudEl = document.getElementById('hud')!;
     this.scoreVal = document.getElementById('score-val')!;
     this.ringsVal = document.getElementById('rings-val')!;
-    this.bestVal = document.getElementById('best-val')!;
+    this.timeVal = document.getElementById('time-val')!;
     this.speedVal = document.getElementById('speed-val')!;
+    this.sectorLabel = document.getElementById('sector-label')!;
+    this.raceFill = document.getElementById('race-fill')!;
+    this.raceMarker = document.getElementById('race-marker')!;
+    this.racePct = document.getElementById('race-pct')!;
+
     this.camLabel = document.getElementById('cam-label')!;
     this.btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
     this.btnHelp = document.getElementById('btn-help') as HTMLButtonElement;
@@ -64,6 +86,14 @@ export class SkateHUD {
     this.bindTouchControls();
   }
 
+  private formatTime(sec: number): string {
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    const whole = Math.floor(rem);
+    const tenths = Math.floor((rem - whole) * 10);
+    return `${String(mins).padStart(2, '0')}:${String(whole).padStart(2, '0')}.${tenths}`;
+  }
+
   private detectTouchDevice(): void {
     const isTouch =
       window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
@@ -82,6 +112,10 @@ export class SkateHUD {
   private bindControls(): void {
     document.getElementById('btn-drop-in')?.addEventListener('click', () => {
       this.game.dropIn();
+    });
+
+    document.getElementById('btn-race-again')?.addEventListener('click', () => {
+      this.game.resetPosition();
     });
 
     document.getElementById('btn-cam')?.addEventListener('click', () => {
@@ -113,7 +147,6 @@ export class SkateHUD {
   }
 
   private bindTouchControls(): void {
-    // 1. Left-Thumb Multi-Touch Analog Virtual Joystick (pointer capture keeps steering rock-solid!)
     const stickZone = document.getElementById('touch-stick-zone');
     const stickBase = document.getElementById('touch-stick-base');
     const stickKnob = document.getElementById('touch-stick-knob');
@@ -173,7 +206,6 @@ export class SkateHUD {
       });
     }
 
-    // 2. Right-Thumb Primary Ollie / Air-Kick Button (Hold -> Charge -> Release!)
     const jumpBtn = document.getElementById('touch-jump');
     if (jumpBtn) {
       let jumpPtr: number | null = null;
@@ -194,7 +226,6 @@ export class SkateHUD {
       jumpBtn.addEventListener('pointercancel', releaseJump);
     }
 
-    // 3. Right-Thumb Flip / Shuvit / 360 Treflip Tap Pads
     const bindTrickTap = (id: string, action: 'kickflip' | 'shuvit' | 'treflip') => {
       const btn = document.getElementById(id);
       if (!btn) return;
@@ -210,7 +241,6 @@ export class SkateHUD {
     bindTrickTap('touch-shuv', 'shuvit');
     bindTrickTap('touch-tre', 'treflip');
 
-    // 4. Right-Thumb Hold Button for Indy Grab (air) & Manual (ground/landing)
     const grabBtn = document.getElementById('touch-grab');
     if (grabBtn) {
       let grabPtr: number | null = null;
@@ -235,36 +265,49 @@ export class SkateHUD {
   public update(t: GameTelemetry): void {
     this.titleOverlay.classList.toggle('is-hidden', t.started);
     this.hudEl.classList.toggle('is-standby', !t.started);
+    this.finishOverlay.classList.toggle('is-visible', t.started && t.finished);
 
     if (!t.started) return;
 
     this.scoreVal.textContent = t.score.toLocaleString();
     this.ringsVal.textContent = `${t.ringsCollected} / ${t.totalRings}`;
-    this.bestVal.textContent = t.bestCombo.toLocaleString();
+    this.timeVal.textContent = this.formatTime(t.raceTime);
     this.speedVal.innerHTML = `${t.speedKmh} <small>KM/H</small>`;
     this.speedVal.classList.toggle('is-boosting', t.boosting);
     this.camLabel.textContent = t.cameraMode.toUpperCase();
     this.btnMute.textContent = t.muted ? 'SFX OFF' : 'SFX ON';
 
+    // Downhill Race Progress Bar
+    const pct = Math.round(t.courseProgress * 100);
+    this.sectorLabel.textContent = `SEC ${t.sector}/4`;
+    this.raceFill.style.width = `${pct}%`;
+    this.raceMarker.style.left = `${pct}%`;
+    this.racePct.textContent = `${pct}%`;
+
+    // Finish Results Card
+    if (t.finished) {
+      this.finishRank.textContent = t.finishRank;
+      this.finishTime.textContent = this.formatTime(t.raceTime);
+      this.finishScore.textContent = t.score.toLocaleString();
+      this.finishRings.textContent = `${t.ringsCollected} / ${t.totalRings}`;
+    }
+
     if (this.touchJumpLabel) {
       this.touchJumpLabel.textContent = t.mode === 'air' ? 'AIR!' : 'OLLIE';
     }
 
-    // Ollie charge bar
     const showCharge = t.ollieCharge > 0.03 && (t.mode === 'ground' || t.mode === 'manual');
     this.chargeWrap.classList.toggle('is-visible', showCharge);
     if (showCharge) {
       this.chargeFill.style.width = `${Math.round(t.ollieCharge * 100)}%`;
     }
 
-    // Grind / Manual balance meter
     this.balanceWrap.classList.toggle('is-visible', t.showBalance);
     if (t.showBalance) {
-      const pct = 50 + Math.max(-1, Math.min(1, t.balance)) * 46;
-      this.balanceNeedle.style.left = `${pct}%`;
+      const bpct = 50 + Math.max(-1, Math.min(1, t.balance)) * 46;
+      this.balanceNeedle.style.left = `${bpct}%`;
     }
 
-    // Active combo stack
     const hasCombo = t.comboScore > 0 && t.comboMultiplier > 0;
     this.comboBox.classList.toggle('is-visible', hasCombo);
     if (hasCombo) {
@@ -273,12 +316,14 @@ export class SkateHUD {
       this.comboMult.textContent = `×${t.comboMultiplier}`;
     }
 
-    // Score bank / Bail / City Clear banner notification
     if (t.lastEvent && t.lastEvent.timestamp !== this.lastEventTimestamp) {
       this.lastEventTimestamp = t.lastEvent.timestamp;
-      this.eventBanner.classList.remove('is-bank', 'is-bail');
+      this.eventBanner.classList.remove('is-bank', 'is-bail', 'is-checkpoint');
 
-      if (t.lastEvent.type === 'clear') {
+      if (t.lastEvent.type === 'checkpoint') {
+        this.eventBanner.textContent = `${t.lastEvent.summary} · +500`;
+        this.eventBanner.classList.add('is-checkpoint');
+      } else if (t.lastEvent.type === 'clear') {
         this.eventBanner.textContent = t.lastEvent.summary;
         this.eventBanner.classList.add('is-bank');
       } else if (t.lastEvent.type === 'bank') {
@@ -291,7 +336,7 @@ export class SkateHUD {
 
       if (this.eventHideTimer !== null) clearTimeout(this.eventHideTimer);
       this.eventHideTimer = window.setTimeout(() => {
-        this.eventBanner.classList.remove('is-bank', 'is-bail');
+        this.eventBanner.classList.remove('is-bank', 'is-bail', 'is-checkpoint');
       }, 1900);
     }
   }

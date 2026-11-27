@@ -4,7 +4,7 @@ import type { CameraRig } from './CameraRig';
 import type { FXSystem } from './FXSystem';
 import { SkateboardModel } from './models/SkateboardModel';
 import { SkaterModel } from './models/SkaterModel';
-import type { SkatePark } from './models/SkatePark';
+import { COURSE_LENGTH, type SkatePark } from './models/SkatePark';
 import type { ComboEvent, RailSegment, SkaterMode, TrickKind } from './types';
 
 export interface ControlInput {
@@ -24,25 +24,25 @@ export interface ControlInput {
 }
 
 const GRAVITY = 23.0;
-const MAX_CRUISE_SPEED = 19.0;
-const MAX_BOOST_SPEED = 28.5;
-const PUSH_ACCEL = 16.5;
-const GROUND_DRAG = 0.36;
-const BRAKE_DRAG = 4.8;
+const MAX_CRUISE_SPEED = 22.5;
+const MAX_BOOST_SPEED = 32.0;
+const PUSH_ACCEL = 17.5;
+const GROUND_DRAG = 0.28;
+const BRAKE_DRAG = 5.0;
 
 export class SkaterController {
   public readonly root = new THREE.Group();
   public readonly board = new SkateboardModel();
   public readonly skater = new SkaterModel();
 
-  public readonly position = new THREE.Vector3(0, 0, 22.0);
+  public readonly position = new THREE.Vector3(0, 42, 2.0);
   public readonly velocity = new THREE.Vector3(0, 0, 0);
-  public headingYaw = 0; // 0 = facing North (-Z) through Neon Archway into Solar District!
+  public headingYaw = 0; // 0 = facing downhill North (-Z) through SOLAR HILLS GP start gate!
 
   public mode: SkaterMode = 'ground';
   public ollieCharge = 0;
 
-  // Score, Combo & Flow Rings
+  // Score, Combo, Flow Rings & Downhill Race State
   public score = 0;
   public bestCombo = 0;
   public comboScore = 0;
@@ -51,6 +51,12 @@ export class SkaterController {
   public currentTrickLabel = '';
   public lastEvent: ComboEvent | null = null;
   public ringsCollected = 0;
+
+  public raceTime = 0;
+  public courseProgress = 0;
+  public sector = 1;
+  public finished = false;
+  public finishRank = 'A';
 
   // Arcade boost & mid-air double-jump ("Air Kick")
   public boostTimer = 0;
@@ -116,13 +122,27 @@ export class SkaterController {
   }
 
   public reset(): void {
-    this.position.set(0, 0, 22.0);
+    const startZ = 2.0;
+    const startX = this.park.getRoadCenterX(startZ);
+    const startY = this.park.getRoadBaseY(startZ);
+    this.position.set(startX, startY, startZ);
     this.velocity.set(0, 0, 0);
     this.headingYaw = 0;
     this.mode = 'ground';
     this.ollieCharge = 0;
     this.boostTimer = 0;
     this.airBoostAvailable = true;
+
+    this.score = 0;
+    this.bestCombo = 0;
+    this.ringsCollected = 0;
+    this.raceTime = 0;
+    this.courseProgress = 0;
+    this.sector = 1;
+    this.finished = false;
+    this.finishRank = 'A';
+    this.park.resetCourseItems();
+
     this.comboScore = 0;
     this.comboMultiplier = 0;
     this.comboTricks = [];
@@ -133,7 +153,7 @@ export class SkaterController {
     this.trickKind = 'none';
     this.trickCompleted = true;
     this.bailTimer = 0;
-    this.smoothNormal.set(0, 1, 0);
+    this.smoothNormal.copy(this.park.getRoadNormal(startZ));
     this.board.trickPivot.rotation.set(0, 0, 0);
     this.syncTransforms(0.016, 0, false);
   }
@@ -154,6 +174,12 @@ export class SkaterController {
       this.audio.updateContinuous(0, true, false, false);
       return;
     }
+
+    // Advance race clock & course progress until crossing Finish Gate
+    if (!this.finished) {
+      this.raceTime += dt;
+    }
+    this.courseProgress = Math.max(0, Math.min(1, -this.position.z / COURSE_LENGTH));
 
     // Decay transient timers
     this.landCompress = Math.max(0, this.landCompress - dt * 3.8);
@@ -182,7 +208,6 @@ export class SkaterController {
       this.updateGroundOrManual(dt, input);
     }
 
-    // Check fun arcade city gimmicks in every active state!
     if (this.mode !== 'bail') {
       this.checkCityGimmicks(dt);
     }
@@ -200,44 +225,88 @@ export class SkaterController {
   }
 
   private checkCityGimmicks(dt: number): void {
-    // 1. Turbo Boost Pads (Chevron speed strips!)
-    if (this.position.y < 0.75) {
-      for (const pad of this.park.boostPads) {
-        if (pad.cooldown > 0) continue;
-        if (
-          Math.abs(this.position.x - pad.pos.x) <= pad.halfW &&
-          Math.abs(this.position.z - pad.pos.z) <= pad.halfL
-        ) {
-          pad.cooldown = 0.85;
-          this.boostTimer = 1.65;
-          const targetSpd = Math.max(this.getHorizontalSpeed() + 8.5, 25.5);
-          this.velocity.x = pad.dir.x * Math.min(MAX_BOOST_SPEED, targetSpd);
-          this.velocity.z = pad.dir.z * Math.min(MAX_BOOST_SPEED, targetSpd);
-          this.headingYaw = Math.atan2(-pad.dir.x, -pad.dir.z);
-          this.audio.playBoost();
-          this.cameraRig.addShake(0.18);
-          this.fx.emitShockRing(this.position, '#ff4d24', 3.6);
-          this.fx.emitSparks(this.position, pad.dir.clone().negate(), 12);
-          this.addComboTrick('TURBO BOOST', 250);
-          break;
-        }
+    // 0. Sector Checkpoints & Harbor Finish Line!
+    for (const cp of this.park.checkpoints) {
+      if (!cp.passed && this.position.z <= cp.z) {
+        cp.passed = true;
+        this.sector = cp.index + 1;
+        this.boostTimer = Math.max(this.boostTimer, 1.0);
+        this.audio.playCheckpoint();
+        this.fx.emitShockRing(this.position, '#00e0ef', 4.2);
+        this.lastEvent = {
+          type: 'checkpoint',
+          score: 500,
+          multiplier: 1,
+          summary: cp.label,
+          timestamp: performance.now(),
+        };
+        this.score += 500;
       }
     }
 
-    // Emit turbo sparks while boost aura is active
+    if (!this.finished && this.position.z <= -COURSE_LENGTH) {
+      this.finished = true;
+      this.bankCombo();
+      // Compute overall S / A / B / C rank combining speed + trick style + Flow Rings!
+      const speedBonus = Math.max(0, Math.round((55 - this.raceTime) * 180));
+      this.score += speedBonus;
+      const totalMetric = this.score + this.ringsCollected * 400;
+      this.finishRank =
+        totalMetric >= 16000 && this.raceTime < 44
+          ? 'S'
+          : totalMetric >= 10000
+            ? 'A'
+            : totalMetric >= 5500
+              ? 'B'
+              : 'C';
+      this.audio.playFinishFanfare();
+      this.fx.emitConfettiBurst(this.position, 55);
+      this.fx.emitShockRing(this.position, '#ffbe0b', 5.5);
+      this.lastEvent = {
+        type: 'clear',
+        score: this.score,
+        multiplier: 1,
+        summary: `FINISH! RANK ${this.finishRank}`,
+        timestamp: performance.now(),
+      };
+    }
+
+    // 1. Elevation-aware Turbo Boost Pads on downhill road!
+    for (const pad of this.park.boostPads) {
+      if (pad.cooldown > 0) continue;
+      if (
+        Math.abs(this.position.x - pad.pos.x) <= pad.halfW &&
+        Math.abs(this.position.z - pad.pos.z) <= pad.halfL &&
+        Math.abs(this.position.y - pad.pos.y) <= 1.25
+      ) {
+        pad.cooldown = 0.85;
+        this.boostTimer = 1.75;
+        const targetSpd = Math.max(this.getHorizontalSpeed() + 9.0, 28.0);
+        this.velocity.x = pad.dir.x * Math.min(MAX_BOOST_SPEED, targetSpd);
+        this.velocity.z = pad.dir.z * Math.min(MAX_BOOST_SPEED, targetSpd);
+        this.headingYaw = Math.atan2(-pad.dir.x, -pad.dir.z);
+        this.audio.playBoost();
+        this.cameraRig.addShake(0.18);
+        this.fx.emitShockRing(this.position, '#ff4d24', 3.6);
+        this.fx.emitSparks(this.position, pad.dir.clone().negate(), 12);
+        this.addComboTrick('TURBO BOOST', 250);
+        break;
+      }
+    }
+
     if (this.boostTimer > 0 && Math.random() < dt * 28) {
       const back = this.getForwardDir().negate();
       this.fx.emitSparks(this.position, back, 2);
     }
 
-    // 2. Super-Bounce Striped Shop Awnings!
+    // 2. Bouncy Striped Shop Awnings & Yellow City Taxi Roofs!
     for (const bp of this.park.bouncePads) {
       if (bp.cooldown > 0) continue;
       if (
         Math.abs(this.position.x - bp.pos.x) <= bp.halfW &&
         Math.abs(this.position.z - bp.pos.z) <= bp.halfL &&
-        this.position.y >= bp.pos.y - 1.35 &&
-        this.position.y <= bp.topY + 0.55
+        this.position.y >= bp.pos.y - 1.55 &&
+        this.position.y <= bp.topY + 0.65
       ) {
         bp.cooldown = 0.45;
         bp.squash = 1.0;
@@ -250,7 +319,7 @@ export class SkaterController {
         this.cameraRig.addShake(0.22);
         this.fx.emitShockRing(this.position, '#ffbe0b', 4.0);
         this.fx.emitConfettiBurst(this.position, 16);
-        this.addComboTrick('AWNING BOUNCE', 400);
+        this.addComboTrick('BOING LAUNCH', 400);
         break;
       }
     }
@@ -259,30 +328,15 @@ export class SkaterController {
     for (const ring of this.park.flowRings) {
       if (ring.collected) continue;
       const dist = this.position.distanceTo(ring.pos);
-      if (dist <= ring.radius + 0.65) {
+      if (dist <= ring.radius + 0.75) {
         ring.collected = true;
         this.ringsCollected++;
-        this.boostTimer = Math.max(this.boostTimer, 0.75);
-        this.airBoostAvailable = true; // Refresh air-kick on every ring grab for endless sky chains!
+        this.boostTimer = Math.max(this.boostTimer, 0.8);
+        this.airBoostAvailable = true;
         this.audio.playRingCollect(this.ringsCollected);
         this.fx.emitConfettiBurst(ring.pos, 26);
         this.fx.emitShockRing(ring.pos, '#ffbe0b', 3.4);
         this.addComboTrick('FLOW RING', 500);
-
-        // Celebrate full city sweep!
-        if (this.ringsCollected >= this.park.flowRings.length) {
-          this.score += 10000;
-          this.lastEvent = {
-            type: 'clear',
-            score: 10000,
-            multiplier: 1,
-            summary: 'ALL RINGS CLEARED! +10,000',
-            timestamp: performance.now(),
-          };
-          this.fx.emitConfettiBurst(this.position, 48);
-          this.ringsCollected = 0;
-          this.park.resetFlowRings();
-        }
       }
     }
   }
@@ -336,9 +390,11 @@ export class SkaterController {
     this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, targetVz, gripLerp);
 
     const surfaceBefore = this.park.sampleSurface(this.position.x, this.position.z, this.position.y);
-    if (surfaceBefore.isRamp) {
-      this.velocity.x += surfaceBefore.normal.x * GRAVITY * 0.65 * dt;
-      this.velocity.z += surfaceBefore.normal.z * GRAVITY * 0.65 * dt;
+    // Natural exhilarating downhill gravity flow along the hillside street!
+    if (!this.finished && !input.brake && this.position.z > -COURSE_LENGTH) {
+      const roadSlope = this.park.getRoadNormal(this.position.z);
+      const downhillPull = Math.max(0, -roadSlope.z) * GRAVITY * 0.42;
+      this.velocity.z -= downhillPull * dt;
     }
 
     const prevY = this.position.y;
@@ -347,23 +403,23 @@ export class SkaterController {
 
     const hitWall = this.park.resolveBoundaries(this.position, this.velocity);
     if (hitWall && speed > 5) {
-      this.cameraRig.addShake(0.12);
+      this.cameraRig.addShake(0.1);
     }
 
     const surface = this.park.sampleSurface(this.position.x, this.position.z, this.position.y);
     const heightDiff = surface.height - prevY;
     const slopeVy = heightDiff / Math.max(0.004, dt);
 
-    const ridingOffDrop = prevY - surface.height > 0.36;
+    const ridingOffDrop = prevY - surface.height > 0.45;
     const launchingOffRampLip =
-      surfaceBefore.isRamp && !surface.isRamp && speed > 6.0 && prevY > 0.55;
+      surfaceBefore.isRamp && !surface.isRamp && speed > 5.5 && prevY > this.park.getRoadBaseY(this.position.z) + 0.55;
 
     if (launchingOffRampLip) {
-      const rampSlopeY = Math.min(15.2, Math.max(5.5, speed * 0.72));
+      const rampSlopeY = Math.min(15.5, Math.max(6.2, speed * 0.68));
       this.velocity.y = rampSlopeY;
       this.enterAir();
-      this.fx.emitShockRing(this.position, '#00d2df', 2.4);
-      this.addComboTrick('MEGA AIR', 250);
+      this.fx.emitShockRing(this.position, '#ff4d24', 2.4);
+      this.addComboTrick('STREET LAUNCH', 280);
       return;
     }
 
@@ -661,10 +717,23 @@ export class SkaterController {
     }
 
     if (this.railT < 0 || this.railT > 1) {
+      // Seamlessly transfer to the next curved guardrail / skyrail segment if connected!
+      const nextSeg = this.park.findGrindCandidate(this.position, 0, rail.id);
+      if (nextSeg && nextSeg.point.distanceTo(this.position) < 1.35) {
+        this.activeRail = nextSeg.rail;
+        this.railT = nextSeg.t;
+        const dot = this.velocity.x * nextSeg.rail.dir.x + this.velocity.z * nextSeg.rail.dir.z;
+        this.railDirSign = dot >= 0 ? 1 : -1;
+        const ntx = nextSeg.rail.dir.x * this.railDirSign;
+        const ntz = nextSeg.rail.dir.z * this.railDirSign;
+        this.headingYaw = Math.atan2(-ntx, -ntz);
+        return;
+      }
+
       this.lastRailId = rail.id;
       this.railCooldown = 0.25;
       this.activeRail = null;
-      this.velocity.y = Math.max(2.4, this.velocity.y + 2.2);
+      this.velocity.y = Math.max(2.6, this.velocity.y + 2.2);
       this.enterAir();
     }
   }

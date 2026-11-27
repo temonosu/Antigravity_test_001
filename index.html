@@ -30,21 +30,28 @@
       <!-- Title / Drop-In Overlay (disappears on Drop In) -->
       <section id="title-overlay" class="title-overlay" aria-label="Start screen">
         <div class="title-card">
-          <div class="title-kicker">SOLAR DISTRICT // ARCADE FREE SKATE</div>
-          <h1 class="title-heading">KICKFLOW <span class="title-accent">01</span></h1>
+          <div class="title-kicker">SOLAR HILLS GP // 600M DOWNHILL CITY RACE</div>
+          <h1 class="title-heading">KICKFLOW <span class="title-accent">GP</span></h1>
           <p class="title-desc">
-            カラフルな街を駆け抜けよう！加速パッドで爆走し、ショップの跳ねるオーニングから屋上へ飛び乗り、空中のスカイラインレール＆フローリングを繋ぐ 3D スケートボード。
+            丘の上から海辺のゴールまで、曲がりくねる街の坂道を一気に駆け下りるダウンヒルレース！工事鉄板・トラック荷台・タクシー屋根・ガードレールを色で見分けてコンボを繋げよう。
           </p>
 
+          <!-- Color-Coded Street Object Affordance Strip -->
+          <div class="color-legend" aria-label="Urban object color guide">
+            <span class="legend-chip chip-orange">🟠 工事板・トラック荷台 = 大ジャンプ</span>
+            <span class="legend-chip chip-cyan">🔵 シアンレール = グラインド</span>
+            <span class="legend-chip chip-yellow">🟡 BOING タクシー・屋根 = 高跳ね</span>
+          </div>
+
           <button id="btn-drop-in" class="btn-primary" type="button">
-            DROP IN <span class="key-chip desktop-only">SPACE</span>
+            START RACE <span class="key-chip desktop-only">SPACE</span>
           </button>
 
           <!-- Desktop Controls Legend -->
           <div class="title-controls-grid desktop-only" aria-label="Keyboard controls">
             <div class="ctrl-item">
               <span class="ctrl-key">W A S D / ↑↓←→</span>
-              <span class="ctrl-lbl">プッシュ・カーブ・ブレーキ</span>
+              <span class="ctrl-lbl">プッシュ・カーブ・パワースライド</span>
             </div>
             <div class="ctrl-item">
               <span class="ctrl-key">SPACE (空中でもう1回で2段ジャンプ!)</span>
@@ -55,8 +62,8 @@
               <span class="ctrl-lbl">キックフリップ / ショービット / トレフリップ</span>
             </div>
             <div class="ctrl-item">
-              <span class="ctrl-key">オーニング「BOING」＆ 加速パッド</span>
-              <span class="ctrl-lbl">乗るだけで屋上へ大ジャンプ＆ターボ加速！</span>
+              <span class="ctrl-key">SHIFT / V / R</span>
+              <span class="ctrl-lbl">グラブ＆マニュアル / カメラ切替 / リスタート</span>
             </div>
           </div>
 
@@ -64,7 +71,7 @@
           <div class="title-controls-grid touch-only" aria-label="Touch controls">
             <div class="ctrl-item">
               <span class="ctrl-key">左アナログスティック</span>
-              <span class="ctrl-lbl">上へ倒してプッシュ・左右でカーブ＆スピン・下でブレーキ</span>
+              <span class="ctrl-lbl">上へ倒して加速・左右でカーブ＆スピン・下でブレーキ</span>
             </div>
             <div class="ctrl-item">
               <span class="ctrl-key">右 OLLIE ボタン（長押し→離す）</span>
@@ -74,11 +81,35 @@
               <span class="ctrl-key">FLIP / SHUV / 360 / GRAB</span>
               <span class="ctrl-lbl">空中でフリップ＆グラブ、地上で長押しマニュアル</span>
             </div>
-            <div class="ctrl-item">
-              <span class="ctrl-key">BOING 屋根＆シアンレール</span>
-              <span class="ctrl-lbl">跳ねるお店の日よけから屋上＆空中レールへ！</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Finish Line Celebration Overlay -->
+      <section id="finish-overlay" class="finish-overlay" aria-label="Finish results">
+        <div class="finish-card">
+          <div class="finish-kicker">SOLAR BAY HARBOR // RUN COMPLETE</div>
+          <div class="finish-header-row">
+            <h2 class="finish-title">FINISH!</h2>
+            <span id="finish-rank" class="finish-rank">S</span>
+          </div>
+          <div class="finish-stats-grid">
+            <div class="finish-stat">
+              <span class="stat-label">CLEAR TIME</span>
+              <span id="finish-time" class="finish-val">00:32.40</span>
+            </div>
+            <div class="finish-stat">
+              <span class="stat-label">TOTAL SCORE</span>
+              <span id="finish-score" class="finish-val">12,500</span>
+            </div>
+            <div class="finish-stat">
+              <span class="stat-label">FLOW RINGS</span>
+              <span id="finish-rings" class="finish-val stat-gold">14 / 19</span>
             </div>
           </div>
+          <button id="btn-race-again" class="btn-primary" type="button">
+            RACE AGAIN <span class="key-chip desktop-only">R</span>
+          </button>
         </div>
       </section>
 
@@ -94,12 +125,12 @@
             <span class="sep-v" aria-hidden="true"></span>
             <div class="stat-block">
               <span class="stat-label">RINGS</span>
-              <span id="rings-val" class="stat-value stat-gold">0 / 16</span>
+              <span id="rings-val" class="stat-value stat-gold">0 / 19</span>
             </div>
             <span class="sep-v hide-xs" aria-hidden="true"></span>
             <div class="stat-block hide-xs">
-              <span class="stat-label">BEST</span>
-              <span id="best-val" class="stat-value stat-dim">0</span>
+              <span class="stat-label">TIME</span>
+              <span id="time-val" class="stat-value stat-mono">00:00.0</span>
             </div>
             <span class="sep-v" aria-hidden="true"></span>
             <div class="stat-block">
@@ -113,8 +144,8 @@
             <button id="btn-cam" class="hud-btn" type="button" title="Switch Camera [V]">
               <span class="hide-xs">CAM: </span><span id="cam-label">FOLLOW</span>
             </button>
-            <button id="btn-reset" class="hud-btn" type="button" title="Reset Position [R]">
-              <span class="hide-xs">RESET</span><span class="show-xs">↺</span>
+            <button id="btn-reset" class="hud-btn" type="button" title="Restart Race [R]">
+              <span class="hide-xs">RESTART</span><span class="show-xs">↺</span>
             </button>
             <button id="btn-mute" class="hud-btn" type="button" title="Toggle Sound [M]">
               SFX ON
@@ -124,6 +155,19 @@
             </button>
           </div>
         </header>
+
+        <!-- Downhill Course Progress Bar -->
+        <div class="race-progress-bar" aria-label="Course progress">
+          <span id="sector-label" class="race-sector">SEC 1/4</span>
+          <div class="race-track">
+            <div class="race-tick" style="left: 26%"></div>
+            <div class="race-tick" style="left: 52%"></div>
+            <div class="race-tick" style="left: 78%"></div>
+            <div id="race-fill" class="race-fill"></div>
+            <div id="race-marker" class="race-marker"></div>
+          </div>
+          <span id="race-pct" class="race-pct">0%</span>
+        </div>
 
         <!-- Center-Bottom Dynamic Trick, Charge & Balance Stage -->
         <section class="trick-stage" aria-live="polite">
@@ -152,7 +196,7 @@
             </div>
           </div>
 
-          <!-- Banked Score / Bail Pop Flash -->
+          <!-- Banked Score / Checkpoint / Bail Pop Flash -->
           <div id="event-banner" class="event-banner"></div>
         </section>
 
@@ -162,9 +206,10 @@
           <div class="guide-row"><span>OLLIE / AIR KICK</span><kbd>SPACE ×2</kbd></div>
           <div class="guide-row"><span>FLIP / SHUV / TRE</span><kbd>J / K / L</kbd></div>
           <div class="guide-row"><span>GRAB / MANUAL</span><kbd>SHIFT</kbd></div>
-          <div class="guide-row"><span>SKYLINE GRIND</span><kbd>CYAN RAILS</kbd></div>
-          <div class="guide-row"><span>ROOF LAUNCH</span><kbd>BOING AWNING</kbd></div>
-          <div class="guide-row"><span>CAMERA ANGLE</span><kbd>V</kbd></div>
+          <div class="guide-row"><span>🟠 ORANGE RAMPS</span><kbd>JUMP</kbd></div>
+          <div class="guide-row"><span>🔵 CYAN RAILS</span><kbd>GRIND</kbd></div>
+          <div class="guide-row"><span>🟡 YELLOW BOING</span><kbd>BOUNCE</kbd></div>
+          <div class="guide-row"><span>CAMERA / RESTART</span><kbd>V / R</kbd></div>
         </aside>
 
         <!-- Dual-Thumb Mobile Touch Controls (Floating Virtual Stick + Radial Action Arc) -->

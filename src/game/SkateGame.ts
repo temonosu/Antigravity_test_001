@@ -15,6 +15,7 @@ export class SkateGame {
   private readonly fx: FXSystem;
   private readonly audio: SkateAudio;
   private readonly skater: SkaterController;
+  private sunLight!: THREE.DirectionalLight;
 
   private readonly keys = new Set<string>();
   private jumpJustPressed = false;
@@ -95,19 +96,21 @@ export class SkateGame {
 
     // Crisp warm sun casting vivid shadows across buildings, rooftops, and crosswalks
     const sun = new THREE.DirectionalLight('#fff2d6', 2.25);
-    sun.position.set(-54, 48, -58);
+    sun.position.set(-48, 86, -42);
     sun.castShadow = true;
     const shadowRes = this.isCoarseTouch ? 1024 : 2048;
     sun.shadow.mapSize.set(shadowRes, shadowRes);
     sun.shadow.camera.near = 10;
-    sun.shadow.camera.far = 190;
-    sun.shadow.camera.left = -62;
-    sun.shadow.camera.right = 62;
-    sun.shadow.camera.top = 62;
-    sun.shadow.camera.bottom = -62;
+    sun.shadow.camera.far = 180;
+    sun.shadow.camera.left = -56;
+    sun.shadow.camera.right = 56;
+    sun.shadow.camera.top = 56;
+    sun.shadow.camera.bottom = -56;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.03;
     this.scene.add(sun);
+    this.scene.add(sun.target);
+    this.sunLight = sun;
 
     // Cool turquoise coastal rim fill light
     const rim = new THREE.DirectionalLight('#7ce7ff', 0.58);
@@ -236,7 +239,16 @@ export class SkateGame {
 
       this.park.updateProps(delta, this.elapsed);
       this.skater.update(delta, this.elapsed, input, this.started);
+      this.park.setSkyCenter(this.skater.position);
       this.fx.update(delta);
+
+      // Keep crisp dynamic shadows following the skater all 600m down Solar Hills!
+      this.sunLight.position.set(
+        this.skater.position.x - 42,
+        this.skater.position.y + 46,
+        this.skater.position.z - 42
+      );
+      this.sunLight.target.position.copy(this.skater.position);
 
       const fwd = this.skater.getForwardDir();
       this.cameraRig.update(
@@ -267,6 +279,11 @@ export class SkateGame {
         ringsCollected: this.skater.ringsCollected,
         totalRings: this.park.flowRings.length,
         boosting: this.skater.boostTimer > 0,
+        raceTime: this.skater.raceTime,
+        courseProgress: this.skater.courseProgress,
+        sector: this.skater.sector,
+        finished: this.skater.finished,
+        finishRank: this.skater.finishRank,
         cameraMode: this.cameraRig.getMode(),
         muted: this.audio.isMuted(),
         fps: this.fps,

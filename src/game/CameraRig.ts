@@ -12,15 +12,15 @@ export class CameraRig {
   public readonly camera: THREE.PerspectiveCamera;
   private mode: CameraMode = 'follow';
 
-  private readonly currentPos = new THREE.Vector3(0, 3.2, 12);
-  private readonly currentLook = new THREE.Vector3(0, 1.0, 0);
+  private readonly currentPos = new THREE.Vector3(0, 44.5, 8);
+  private readonly currentLook = new THREE.Vector3(0, 42.6, -12);
   private readonly smoothForward = new THREE.Vector3(0, 0, -1);
 
   private shakeIntensity = 0;
   private titleOrbitAngle = 0.4;
 
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.1, 320);
+    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.1, 950);
     this.camera.position.copy(this.currentPos);
   }
 

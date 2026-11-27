@@ -114,7 +114,196 @@ body,
   font-size: 0.9rem;
   line-height: 1.55;
   color: var(--cream-dim);
-  max-width: 560px;
+  max-width: 600px;
+}
+
+.color-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.legend-chip {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 5px 9px;
+  border-radius: 5px;
+  background: rgba(246, 241, 230, 0.06);
+  border: 1px solid var(--border);
+  color: var(--cream);
+}
+
+.chip-orange {
+  border-color: rgba(255, 77, 36, 0.55);
+}
+
+.chip-cyan {
+  border-color: rgba(0, 210, 223, 0.55);
+}
+
+.chip-yellow {
+  border-color: rgba(255, 190, 11, 0.55);
+}
+
+/* Downhill Course Progress Bar */
+.race-progress-bar {
+  align-self: center;
+  margin-top: 8px;
+  margin-bottom: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  width: min(360px, calc(100vw - 24px));
+  background: var(--surface);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border);
+  border-radius: 99px;
+}
+
+.race-sector,
+.race-pct {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--cream-dim);
+  white-space: nowrap;
+}
+
+.race-track {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(246, 241, 230, 0.14);
+}
+
+.race-tick {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: rgba(246, 241, 230, 0.35);
+}
+
+.race-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #00d2df, #ffbe0b, #ff4d24);
+}
+
+.race-marker {
+  position: absolute;
+  top: 50%;
+  left: 0%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--cream);
+  border: 2px solid var(--orange);
+  transform: translate(-50%, -50%);
+}
+
+/* Finish Results Overlay */
+.finish-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(16, 18, 26, 0.56);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 280ms ease, visibility 280ms ease;
+}
+
+.finish-overlay.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.finish-card {
+  width: min(440px, 100%);
+  padding: 24px 26px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.finish-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: #00d2df;
+}
+
+.finish-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.finish-title {
+  font-size: 2.2rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--cream);
+}
+
+.finish-rank {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  background: var(--orange);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 1.9rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.finish-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.finish-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.finish-val {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--cream);
+}
+
+.event-banner.is-checkpoint {
+  color: #00e0ef;
+  border-color: rgba(0, 224, 239, 0.7);
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .btn-primary {

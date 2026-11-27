@@ -4,49 +4,51 @@ import {
   createBillboardTexture,
   createBoostPadTexture,
   createBuildingFacadeTexture,
-  createConcreteTexture,
-  createMuralWallTexture,
-  createRampConcreteTexture,
+  createCityRoadTexture,
+  createContainerTexture,
+  createUrbanRampTexture,
 } from '../textures';
 import type {
   BoostPad,
   BouncePad,
+  CheckpointGate,
   FlowRing,
   RailSegment,
   SolidBox,
   SurfaceSample,
 } from '../types';
 
-interface RampDef {
+interface UrbanRampCollider {
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
-  riseDir: '+z' | '-z' | '+x' | '-x';
-  baseY: number;
-  peakH: number;
-  curvePower: number;
-  surfaceType: 'concrete' | 'wood' | 'roof';
+  /** Height rises as Z decreases (moving downhill toward -Z) */
+  startY: number;
+  endY: number;
+  surfaceType: 'metal' | 'concrete' | 'roof';
 }
 
-interface FlatDeckDef {
+interface UrbanDeckCollider {
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
   height: number;
-  surfaceType: 'concrete' | 'wood' | 'roof';
+  surfaceType: 'roof' | 'concrete' | 'metal';
 }
 
-const CITY_HALF_SIZE = 50.0;
+export const COURSE_LENGTH = 580; // Start at z = 0, Finish at z = -580
+const ROAD_HALF_W = 11.5; // 23m total avenue + sidewalks
 
 /**
- * SOLAR DISTRICT // 01 — Colorful, multi-level sunlit skateable pop-art city!
- * Intuitive color-coded affordances:
- * - Vibrant CYAN rails: Street & elevated Rooftop-to-Rooftop Skyline Grind Rails
- * - Electric CORAL chevron strips: Turbo Boost Pads
- * - Sunny YELLOW / STRIPED Shop Awnings: Super-Bounce Rooftop Launchers
- * - Floating GOLDEN-CYAN FLOW RINGS: Visual guides tracing the best stunt lines!
+ * SOLAR HILLS DOWNHILL // 600m Racing-Style Urban Street Course!
+ * - Continuous winding downhill city street descending from Hilltop (y=42m) to Harbor (y=0m)
+ * - Every slope/jump/grind/bounce is a recognizable, color-coded street object:
+ *   * ELECTRIC CORAL/ORANGE: Construction steel-plate ramps, delivery truck tailgates, tilted containers (LAUNCH!)
+ *   * ELECTRIC CYAN: Curved roadside guardrails & elevated tram/overpass skyrails (GRIND!)
+ *   * SUNNY MARIGOLD YELLOW: Bouncy striped shop awnings & yellow taxi roofs (BOING TO OVERPASS!)
+ *   * CHEVRON BOOST LANES & CHECKPOINT ARCHES -> HARBOR FINISH GATE!
  */
 export class SkatePark {
   public readonly group = new THREE.Group();
@@ -54,86 +56,114 @@ export class SkatePark {
   public readonly boostPads: BoostPad[] = [];
   public readonly bouncePads: BouncePad[] = [];
   public readonly flowRings: FlowRing[] = [];
+  public readonly checkpoints: CheckpointGate[] = [];
 
-  private readonly ramps: RampDef[] = [];
-  private readonly decks: FlatDeckDef[] = [];
+  private readonly ramps: UrbanRampCollider[] = [];
+  private readonly decks: UrbanDeckCollider[] = [];
   private readonly walls: SolidBox[] = [];
 
-  private readonly rampMat: THREE.MeshStandardMaterial;
-  private readonly deckMat: THREE.MeshStandardMaterial;
+  private readonly urbanRampMat: THREE.MeshStandardMaterial;
   private readonly cyanRailMat: THREE.MeshStandardMaterial;
-  private readonly coralRailMat: THREE.MeshStandardMaterial;
   private readonly yellowRailMat: THREE.MeshStandardMaterial;
-  private readonly copingMat: THREE.MeshStandardMaterial;
+  private readonly coralMat: THREE.MeshStandardMaterial;
   private readonly boostTex: THREE.CanvasTexture;
+  private skyDome!: THREE.Mesh;
 
   constructor() {
-    const concreteTex = createConcreteTexture();
-    const rampTex = createRampConcreteTexture();
-    const muralTex = createMuralWallTexture();
     this.boostTex = createBoostPadTexture();
+    const roadTex = createCityRoadTexture();
+    const rampTex = createUrbanRampTexture();
 
-    this.rampMat = new THREE.MeshStandardMaterial({
+    this.urbanRampMat = new THREE.MeshStandardMaterial({
       map: rampTex,
-      color: '#f2ece0',
-      roughness: 0.72,
-      metalness: 0.04,
-    });
-    this.deckMat = new THREE.MeshStandardMaterial({
-      map: rampTex,
-      color: '#dfe3ea',
-      roughness: 0.68,
-      metalness: 0.06,
+      roughness: 0.45,
+      metalness: 0.25,
     });
     this.cyanRailMat = new THREE.MeshStandardMaterial({
-      color: '#00d2df',
-      emissive: '#005b66',
-      emissiveIntensity: 0.35,
-      metalness: 0.55,
-      roughness: 0.22,
-    });
-    this.coralRailMat = new THREE.MeshStandardMaterial({
-      color: '#ff4d24',
-      emissive: '#591200',
-      emissiveIntensity: 0.3,
-      metalness: 0.45,
-      roughness: 0.26,
+      color: '#00e0ef',
+      emissive: '#006875',
+      emissiveIntensity: 0.45,
+      metalness: 0.6,
+      roughness: 0.2,
     });
     this.yellowRailMat = new THREE.MeshStandardMaterial({
       color: '#ffbe0b',
-      emissive: '#5a4000',
-      emissiveIntensity: 0.25,
-      metalness: 0.45,
-      roughness: 0.28,
+      emissive: '#6e4e00',
+      emissiveIntensity: 0.35,
+      metalness: 0.5,
+      roughness: 0.24,
     });
-    this.copingMat = new THREE.MeshStandardMaterial({
-      color: '#e6edf5',
-      metalness: 0.85,
-      roughness: 0.18,
+    this.coralMat = new THREE.MeshStandardMaterial({
+      color: '#ff4d24',
+      roughness: 0.4,
+      metalness: 0.15,
     });
 
-    this.buildBrightCoastalSkyDome();
-    this.buildCityStreetsAndCrosswalks(concreteTex, muralTex);
-    this.buildCenterScramblePlaza();
-    this.buildPopArtBuildingsAndSkyway();
-    this.buildCityBusAndKicker();
-    this.buildSubwayStairPlaza();
-    this.buildAvenueQuarterPipes();
-    this.buildBoostPads();
-    this.buildFlowRings();
-    this.buildColorfulCityProps();
+    this.buildCoastalSkyDome();
+    this.buildContinuousDownhillStreet(roadTex);
+    this.buildHarborAndOcean();
+    this.buildCityBuildingsAlongCourse();
+    this.buildUrbanCourseObjects();
+    this.buildCheckpointAndFinishArches();
+    this.buildRoadsideProps();
   }
 
-  private buildBrightCoastalSkyDome(): void {
-    const skyGeo = new THREE.SphereGeometry(280, 32, 20);
+  /**
+   * Smooth winding S-curve centerline X coordinate of the city avenue at any Z.
+   */
+  public getRoadCenterX(z: number): number {
+    const dist = Math.max(0, Math.min(COURSE_LENGTH + 40, -z));
+    const startFade = Math.min(1, dist / 48);
+    const finishFade = dist > COURSE_LENGTH - 55 ? Math.max(0, 1 - (dist - (COURSE_LENGTH - 55)) / 55) : 1;
+    const amp = startFade * finishFade;
+    return amp * (Math.sin(dist * 0.0155) * 18.0 + Math.sin(dist * 0.033) * 5.5);
+  }
+
+  /**
+   * Smooth downhill city street elevation Y at any Z (42m hilltop -> 0m harbor).
+   */
+  public getRoadBaseY(z: number): number {
+    if (z >= 0) return 42.0;
+    const dist = -z;
+    if (dist >= COURSE_LENGTH) return 0;
+    const p = dist / COURSE_LENGTH;
+    // Steep thrilling downhill start, undulating hillside rollers, flat harbor sprint
+    const baseDrop = (1 - p) * 42.0;
+    const rollers = Math.sin(p * Math.PI * 8.0) * 1.35 * (1 - p * 0.5);
+    return Math.max(0, baseDrop + rollers);
+  }
+
+  /**
+   * Analytical surface normal of the downhill road at Z.
+   */
+  public getRoadNormal(z: number): THREE.Vector3 {
+    const eps = 0.35;
+    const yAhead = this.getRoadBaseY(z - eps);
+    const yBehind = this.getRoadBaseY(z + eps);
+    const dydz = (yBehind - yAhead) / (2 * eps); // > 0 since street rises toward +Z
+    return new THREE.Vector3(0, 1, -dydz).normalize();
+  }
+
+  /**
+   * Forward tangent direction along the curved downhill street (normalized in XZ).
+   */
+  public getRoadForwardXZ(z: number): THREE.Vector3 {
+    const eps = 0.5;
+    const dx = this.getRoadCenterX(z - eps) - this.getRoadCenterX(z + eps);
+    const dz = -2 * eps;
+    return new THREE.Vector3(dx, 0, dz).normalize();
+  }
+
+  private buildCoastalSkyDome(): void {
+    const skyGeo = new THREE.SphereGeometry(480, 32, 20);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        uZenith: { value: new THREE.Color('#1c7ed6') },
-        uMidSky: { value: new THREE.Color('#5bc0eb') },
-        uHorizon: { value: new THREE.Color('#ffcf99') },
-        uSunDir: { value: new THREE.Vector3(-0.55, 0.42, -0.72).normalize() },
+        uZenith: { value: new THREE.Color('#187bcd') },
+        uMidSky: { value: new THREE.Color('#5ec8f2') },
+        uHorizon: { value: new THREE.Color('#ffd3a3') },
+        uSunDir: { value: new THREE.Vector3(-0.32, 0.28, -0.9).normalize() },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorldDir;
@@ -148,755 +178,964 @@ export class SkatePark {
         uniform vec3 uHorizon;
         uniform vec3 uSunDir;
         varying vec3 vWorldDir;
-
         void main() {
           vec3 dir = normalize(vWorldDir);
           float h = clamp(dir.y, 0.0, 1.0);
           vec3 col = mix(uHorizon, uMidSky, smoothstep(0.0, 0.26, h));
-          col = mix(col, uZenith, smoothstep(0.24, 0.85, h));
+          col = mix(col, uZenith, smoothstep(0.24, 0.82, h));
 
           float sunDot = max(dot(dir, uSunDir), 0.0);
-          col += vec3(1.0, 0.86, 0.62) * pow(sunDot, 16.0) * 0.42;
-          col += vec3(1.0, 0.98, 0.9) * smoothstep(0.9965, 0.9992, sunDot) * 1.1;
-
+          col += vec3(1.0, 0.88, 0.65) * pow(sunDot, 16.0) * 0.45;
+          col += vec3(1.0, 0.98, 0.92) * smoothstep(0.996, 0.999, sunDot) * 1.1;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
-    this.group.add(new THREE.Mesh(skyGeo, skyMat));
+    const dome = new THREE.Mesh(skyGeo, skyMat);
+    dome.position.set(0, 42, 0);
+    this.skyDome = dome;
+    this.group.add(dome);
   }
 
-  private buildCityStreetsAndCrosswalks(
-    concreteTex: THREE.Texture,
-    muralTex: THREE.Texture
-  ): void {
-    // Sunlit terrazzo city plaza ground
-    const groundGeo = new THREE.PlaneGeometry(CITY_HALF_SIZE * 2 + 10, CITY_HALF_SIZE * 2 + 10);
-    groundGeo.rotateX(-Math.PI / 2);
-    const groundMat = new THREE.MeshStandardMaterial({
-      map: concreteTex,
-      roughness: 0.82,
-      metalness: 0.03,
+  public setSkyCenter(pos: THREE.Vector3): void {
+    this.skyDome.position.set(pos.x, pos.y, pos.z);
+  }
+
+  /**
+   * Generates a single continuous curved & downhill city road + sidewalk ribbon mesh
+   * matching getRoadCenterX(z) and getRoadBaseY(z) to the exact millimeter!
+   */
+  private buildContinuousDownhillStreet(roadTex: THREE.CanvasTexture): void {
+    const startZ = 14;
+    const endZ = -(COURSE_LENGTH + 56);
+    const totalLen = startZ - endZ;
+    const slices = 260;
+
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+
+    for (let i = 0; i <= slices; i++) {
+      const f = i / slices;
+      const z = THREE.MathUtils.lerp(startZ, endZ, f);
+      const cx = this.getRoadCenterX(z);
+      const y = this.getRoadBaseY(z);
+      const v = (f * totalLen) / 16.0;
+
+      // Left edge & Right edge of full avenue (road + bike lanes + sidewalks)
+      positions.push(cx - ROAD_HALF_W, y, z);
+      uvs.push(0, v);
+
+      positions.push(cx + ROAD_HALF_W, y, z);
+      uvs.push(1, v);
+
+      if (i < slices) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+
+    const roadGeo = new THREE.BufferGeometry();
+    roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    roadGeo.setIndex(indices);
+    roadGeo.computeVertexNormals();
+
+    const roadMat = new THREE.MeshStandardMaterial({
+      map: roadTex,
+      roughness: 0.84,
+      metalness: 0.04,
     });
-    const ground = new THREE.Mesh(groundGeo, groundMat);
-    ground.receiveShadow = true;
-    this.group.add(ground);
+    const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+    roadMesh.receiveShadow = true;
+    this.group.add(roadMesh);
 
-    // Sleek dark-slate asphalt avenues intersecting at the central scramble crossing!
-    const roadMat = new THREE.MeshStandardMaterial({ color: '#313744', roughness: 0.88 });
-    const nsRoad = new THREE.Mesh(new THREE.PlaneGeometry(16, CITY_HALF_SIZE * 2 - 4), roadMat);
-    nsRoad.rotation.x = -Math.PI / 2;
-    nsRoad.position.set(0, 0.006, 0);
-    nsRoad.receiveShadow = true;
-    this.group.add(nsRoad);
-
-    const ewRoad = new THREE.Mesh(new THREE.PlaneGeometry(CITY_HALF_SIZE * 2 - 4, 16), roadMat);
-    ewRoad.rotation.x = -Math.PI / 2;
-    ewRoad.position.set(0, 0.007, 0);
-    ewRoad.receiveShadow = true;
-    this.group.add(ewRoad);
-
-    // Vibrant painted turquoise bike lanes bordering both avenues!
-    const bikeMat = new THREE.MeshStandardMaterial({ color: '#00b4c8', roughness: 0.82 });
-    for (const offset of [-9.1, 9.1]) {
-      const nsBike = new THREE.Mesh(new THREE.PlaneGeometry(1.8, CITY_HALF_SIZE * 2 - 12), bikeMat);
-      nsBike.rotation.x = -Math.PI / 2;
-      nsBike.position.set(offset, 0.009, 0);
-      nsBike.receiveShadow = true;
-      this.group.add(nsBike);
-
-      const ewBike = new THREE.Mesh(new THREE.PlaneGeometry(CITY_HALF_SIZE * 2 - 12, 1.8), bikeMat);
-      ewBike.rotation.x = -Math.PI / 2;
-      ewBike.position.set(0, 0.01, offset);
-      ewBike.receiveShadow = true;
-      this.group.add(ewBike);
-    }
-
-    // Crisp Shibuya-style Zebra Crosswalks framing the center monument plaza
-    const stripeMat = new THREE.MeshStandardMaterial({ color: '#fffaf0', roughness: 0.8 });
-    for (let i = -5; i <= 5; i++) {
-      for (const z of [-12.2, 12.2]) {
-        const s = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 3.2), stripeMat);
-        s.rotation.x = -Math.PI / 2;
-        s.position.set(i * 1.4, 0.014, z);
-        s.receiveShadow = true;
-        this.group.add(s);
-      }
-      for (const x of [-12.2, 12.2]) {
-        const s = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.72), stripeMat);
-        s.rotation.x = -Math.PI / 2;
-        s.position.set(x, 0.014, i * 1.4);
-        s.receiveShadow = true;
-        this.group.add(s);
-      }
-    }
-
-    // Vibrant yellow dashed center lane lines down avenues
-    const dashMat = new THREE.MeshStandardMaterial({ color: '#ffbe0b', roughness: 0.78 });
-    for (let d = 16; d <= 40; d += 5.5) {
-      for (const sign of [-1, 1]) {
-        const dNS = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 2.6), dashMat);
-        dNS.rotation.x = -Math.PI / 2;
-        dNS.position.set(0, 0.014, sign * d);
-        this.group.add(dNS);
-
-        const dEW = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.28), dashMat);
-        dEW.rotation.x = -Math.PI / 2;
-        dEW.position.set(sign * d, 0.014, 0);
-        this.group.add(dEW);
-      }
-    }
-
-    // Pop-art mural perimeter walls
-    const wallH = 3.0;
-    const wallT = 1.2;
-    const span = CITY_HALF_SIZE * 2 + 2;
-    const muralMat = new THREE.MeshStandardMaterial({ map: muralTex, roughness: 0.78 });
-    const capMat = new THREE.MeshStandardMaterial({ color: '#ffbe0b', roughness: 0.65 });
-
-    const wallSpecs: [number, number, number, number][] = [
-      [0, -(CITY_HALF_SIZE + 0.6), span, wallT],
-      [0, CITY_HALF_SIZE + 0.6, span, wallT],
-      [-(CITY_HALF_SIZE + 0.6), 0, wallT, span],
-      [CITY_HALF_SIZE + 0.6, 0, wallT, span],
-    ];
-    for (const [cx, cz, sx, sz] of wallSpecs) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(sx, wallH, sz), muralMat);
-      wall.position.set(cx, wallH * 0.5, cz);
-      wall.castShadow = true;
-      wall.receiveShadow = true;
-      this.group.add(wall);
-
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(sx + 0.16, 0.18, sz + 0.16), capMat);
-      cap.position.set(cx, wallH + 0.09, cz);
-      this.group.add(cap);
-    }
-  }
-
-  private buildCenterScramblePlaza(): void {
-    const h = 1.35;
-
-    // Colorful Center Monument Funbox Pyramid right in the Scramble Crossing
-    this.addDeck({ minX: -4.0, maxX: 4.0, minZ: -4.0, maxZ: 4.0, height: h, surfaceType: 'concrete' });
-    this.addRamp({ minX: -4.0, maxX: 4.0, minZ: -9.0, maxZ: -4.0, riseDir: '+z', baseY: 0, peakH: h, curvePower: 1.0, surfaceType: 'concrete' });
-    this.addRamp({ minX: -4.0, maxX: 4.0, minZ: 4.0, maxZ: 9.0, riseDir: '-z', baseY: 0, peakH: h, curvePower: 1.0, surfaceType: 'concrete' });
-    this.addRamp({ minX: -9.0, maxX: -4.0, minZ: -4.0, maxZ: 4.0, riseDir: '+x', baseY: 0, peakH: h, curvePower: 1.0, surfaceType: 'concrete' });
-    this.addRamp({ minX: 4.0, maxX: 9.0, minZ: -4.0, maxZ: 4.0, riseDir: '-x', baseY: 0, peakH: h, curvePower: 1.0, surfaceType: 'concrete' });
-
-    // Glowing coral & cyan rails crossing the center pyramid!
-    this.addRail(new THREE.Vector3(0, h + 0.58, -3.7), new THREE.Vector3(0, h + 0.58, 3.7), 'rail', false, 'coral');
-    this.addRail(new THREE.Vector3(3.8, 0.45, -8.8), new THREE.Vector3(3.8, h + 0.45, -4.0), 'rail', false, 'cyan');
-    this.addRail(new THREE.Vector3(-3.8, h + 0.45, 4.0), new THREE.Vector3(-3.8, 0.45, 8.8), 'rail', false, 'cyan');
-
-    // Iconic Shibuya-style Overhead Neon Archway straddling the South entrance to the crossing!
-    const archGroup = new THREE.Group();
-    archGroup.position.set(0, 0, 14.2);
-    const pillarMat = new THREE.MeshStandardMaterial({ color: '#1b2030', metalness: 0.5, roughness: 0.35 });
+    // Side terrain / sloped city foundation skirts under sidewalks so the hill feels solid
+    const skirtMat = new THREE.MeshStandardMaterial({ color: '#c4bfb4', roughness: 0.9 });
     for (const side of [-1, 1]) {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 8.2, 12), pillarMat);
-      p.position.set(side * 9.8, 4.1, 0);
-      p.castShadow = true;
-      archGroup.add(p);
+      const sPos: number[] = [];
+      const sIdx: number[] = [];
+      for (let i = 0; i <= slices; i++) {
+        const z = THREE.MathUtils.lerp(startZ, endZ, i / slices);
+        const cx = this.getRoadCenterX(z);
+        const y = this.getRoadBaseY(z);
+        const innerX = cx + side * ROAD_HALF_W;
+        const outerX = cx + side * (ROAD_HALF_W + 26);
 
-      const glowStrip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 6.8, 0.14), this.cyanRailMat);
-      glowStrip.position.set(side * 9.48, 4.2, 0);
-      archGroup.add(glowStrip);
+        sPos.push(innerX, y - 0.06, z);
+        sPos.push(outerX, y - 0.5, z);
+        if (i < slices) {
+          const a = i * 2;
+          const b = a + 1;
+          const c = a + 2;
+          const d = a + 3;
+          if (side > 0) sIdx.push(a, b, c, b, d, c);
+          else sIdx.push(a, c, b, b, c, d);
+        }
+      }
+      const sGeo = new THREE.BufferGeometry();
+      sGeo.setAttribute('position', new THREE.Float32BufferAttribute(sPos, 3));
+      sGeo.setIndex(sIdx);
+      sGeo.computeVertexNormals();
+      const sMesh = new THREE.Mesh(sGeo, skirtMat);
+      sMesh.receiveShadow = true;
+      this.group.add(sMesh);
     }
 
-    const signTex = createBillboardTexture('SOLAR DISTRICT', 'SKATE // BOOST // FLY', '#161b2e', '#ff4d24');
-    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.35 });
-    const signBoard = new THREE.Mesh(new THREE.BoxGeometry(11.6, 2.5, 0.42), signMat);
-    signBoard.position.set(0, 7.6, 0);
-    signBoard.castShadow = true;
-    archGroup.add(signBoard);
+    // Crisp zebra crosswalks at scenic intersections down the avenue
+    const stripeMat = new THREE.MeshStandardMaterial({ color: '#fffaf0', roughness: 0.82 });
+    const crosswalkZs = [-58, -145, -245, -345, -460, -565];
+    for (const cz of crosswalkZs) {
+      const cx = this.getRoadCenterX(cz);
+      const cy = this.getRoadBaseY(cz);
+      const normal = this.getRoadNormal(cz);
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+      for (let i = -4; i <= 4; i++) {
+        const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 3.0), stripeMat);
+        strip.quaternion.copy(q);
+        strip.rotateX(-Math.PI / 2);
+        strip.position.set(cx + i * 1.65, cy + 0.03, cz);
+        this.group.add(strip);
+      }
+    }
+  }
 
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.45, 0.45), this.coralRailMat);
-    beam.position.set(0, 8.2, 0);
-    archGroup.add(beam);
-    this.group.add(archGroup);
+  private buildHarborAndOcean(): void {
+    // Sparkling turquoise coastal bay stretching past the Finish Line!
+    const oceanGeo = new THREE.PlaneGeometry(900, 500);
+    oceanGeo.rotateX(-Math.PI / 2);
+    const oceanMat = new THREE.MeshStandardMaterial({
+      color: '#00a8c6',
+      roughness: 0.22,
+      metalness: 0.35,
+    });
+    const ocean = new THREE.Mesh(oceanGeo, oceanMat);
+    ocean.position.set(0, -1.2, -(COURSE_LENGTH + 290));
+    this.group.add(ocean);
+
+    // Harbor pier retaining seawall & glowing finish plaza floor
+    const pier = new THREE.Mesh(
+      new THREE.BoxGeometry(58, 2.2, 58),
+      new THREE.MeshStandardMaterial({ color: '#ece6da', roughness: 0.78 })
+    );
+    pier.position.set(0, -1.12, -(COURSE_LENGTH + 27));
+    pier.receiveShadow = true;
+    this.group.add(pier);
   }
 
   /**
-   * 4 Colorful Pop-Art City Buildings with Skateable Rooftops (y=4.2m),
-   * Striped Bouncy Shop Awnings that rocket you onto the roofs,
-   * and Elevated Cyan Skyline Grind Rails connecting the rooftops across the avenues!
+   * Lines BOTH sides of the 600m winding downhill street with colorful pop-art buildings!
    */
-  private buildPopArtBuildingsAndSkyway(): void {
-    const roofY = 4.2;
-
-    const buildings = [
-      {
-        name: 'VINYL 88',
-        cx: -24.5,
-        cz: -23.5,
-        sx: 14,
-        sz: 13,
-        wallHex: '#ff8a65',
-        accentHex: '#00d2df',
-        awningHex: '#ff4d24',
-        awningSide: '+x' as const,
-      },
-      {
-        name: 'SOLAR CAFE',
-        cx: -24.5,
-        cz: 23.5,
-        sx: 14,
-        sz: 13,
-        wallHex: '#ffd166',
-        accentHex: '#ff4d24',
-        awningHex: '#00c8d7',
-        awningSide: '+x' as const,
-      },
-      {
-        name: 'PIXEL LAB',
-        cx: 24.5,
-        cz: -23.5,
-        sx: 14,
-        sz: 13,
-        wallHex: '#4ecdc4',
-        accentHex: '#ffbe0b',
-        awningHex: '#ffbe0b',
-        awningSide: '-x' as const,
-      },
-      {
-        name: 'RAMEN 01',
-        cx: 24.5,
-        cz: 23.5,
-        sx: 14,
-        sz: 13,
-        wallHex: '#ff6b9d',
-        accentHex: '#00d2df',
-        awningHex: '#ff4d24',
-        awningSide: '-x' as const,
-      },
+  private buildCityBuildingsAlongCourse(): void {
+    const shopStyles = [
+      { name: 'VINYL 88', wall: '#ff8566', accent: '#00d2df' },
+      { name: 'SOLAR CAFE', wall: '#ffd166', accent: '#ff4d24' },
+      { name: 'PIXEL LAB', wall: '#4ecdc4', accent: '#ffbe0b' },
+      { name: 'RAMEN 01', wall: '#ff6b9d', accent: '#00d2df' },
+      { name: 'KICK SHOP', wall: '#74c0fc', accent: '#ff4d24' },
+      { name: 'METRO MART', wall: '#a9e34b', accent: '#181c2c' },
+      { name: 'SURF CO.', wall: '#ffa94d', accent: '#00b4c8' },
+      { name: 'ARCADE 99', wall: '#b197fc', accent: '#ffbe0b' },
     ];
 
+    const facadeMats = shopStyles.map(
+      (s) =>
+        new THREE.MeshStandardMaterial({
+          map: createBuildingFacadeTexture(s.wall, s.accent, s.name),
+          roughness: 0.66,
+        })
+    );
     const roofMat = new THREE.MeshStandardMaterial({ color: '#ece6da', roughness: 0.78 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: '#1b2030', roughness: 0.5 });
 
-    for (const b of buildings) {
-      const minX = b.cx - b.sx * 0.5;
-      const maxX = b.cx + b.sx * 0.5;
-      const minZ = b.cz - b.sz * 0.5;
-      const maxZ = b.cz + b.sz * 0.5;
+    let idx = 0;
+    for (let z = -8; z >= -(COURSE_LENGTH - 12); z -= 22) {
+      const cx = this.getRoadCenterX(z);
+      const y = this.getRoadBaseY(z);
 
-      // Register skateable rooftop deck AND ground-level solid walls so you bounce off walls unless on the roof!
-      this.decks.push({ minX, maxX, minZ, maxZ, height: roofY, surfaceType: 'roof' });
-      this.walls.push({ minX, maxX, minZ, maxZ, topY: roofY - 0.1, bottomY: 0 });
+      for (const side of [-1, 1]) {
+        const bw = 12 + (idx % 3) * 2.5;
+        const bh = 9.5 + ((idx * 5) % 11);
+        const bd = 16.5;
+        const mat = facadeMats[idx % facadeMats.length];
 
-      const facadeTex = createBuildingFacadeTexture(b.wallHex, b.accentHex, b.name);
-      const facadeMat = new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.68 });
+        const bx = cx + side * (ROAD_HALF_W + bw * 0.5 + 1.2);
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(bw, bh, bd),
+          [mat, mat, roofMat, roofMat, mat, mat]
+        );
+        mesh.position.set(bx, y + bh * 0.5 - 2.0, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.group.add(mesh);
 
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(b.sx, roofY, b.sz),
-        [facadeMat, facadeMat, roofMat, roofMat, facadeMat, facadeMat]
-      );
-      body.position.set(b.cx, roofY * 0.5, b.cz);
-      body.castShadow = true;
-      body.receiveShadow = true;
-      this.group.add(body);
+        // Occasional upper neon billboard sign projecting over the street!
+        if (idx % 3 === 0) {
+          const s = shopStyles[idx % shopStyles.length];
+          const bTex = createBillboardTexture(s.name, 'DOWNHILL GP', '#161b2e', s.accent);
+          const sign = new THREE.Mesh(
+            new THREE.BoxGeometry(0.32, 2.2, 5.2),
+            new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.4 })
+          );
+          sign.position.set(cx + side * (ROAD_HALF_W + 0.6), y + 6.4, z);
+          this.group.add(sign);
+        }
 
-      // Rooftop safety parapet trim & glowing coping rail facing the street!
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(b.sx + 0.35, 0.22, b.sz + 0.35), trimMat);
-      trim.position.set(b.cx, roofY - 0.08, b.cz);
-      this.group.add(trim);
-
-      const railX = b.awningSide === '+x' ? maxX : minX;
-      this.addRail(
-        new THREE.Vector3(railX, roofY + 0.06, minZ + 0.3),
-        new THREE.Vector3(railX, roofY + 0.06, maxZ - 0.3),
-        'ledge',
-        true,
-        'cyan'
-      );
-
-      // Rooftop decorative billboard on outer edge (never blocks skating across roof!)
-      const billX = b.awningSide === '+x' ? minX + 0.4 : maxX - 0.4;
-      const billTex = createBillboardTexture(b.name, 'ROOFTOP ZONE', '#181c2c', b.accentHex);
-      const bill = new THREE.Mesh(
-        new THREE.BoxGeometry(0.3, 2.2, 5.2),
-        new THREE.MeshStandardMaterial({ map: billTex, roughness: 0.4 })
-      );
-      bill.position.set(billX, roofY + 1.4, b.cz);
-      bill.castShadow = true;
-      this.group.add(bill);
-
-      // SUPER-BOUNCE STRIPED SHOP AWNING protruding toward the avenue!
-      const awningX = b.awningSide === '+x' ? maxX + 1.85 : minX - 1.85;
-      this.addBounceAwning(awningX, b.cz, 3.6, 6.2, 1.35, b.awningHex, 15.8);
+        idx++;
+      }
     }
-
-    // --- ELEVATED CYAN SKYLINE GRIND RAILS CONNECTING ROOFTOPS ACROSS THE STREETS! ---
-    // 1. North Avenue Skyrail: VINYL 88 roof -> PIXEL LAB roof (right over the North avenue!)
-    this.addRail(
-      new THREE.Vector3(-17.5, roofY + 0.45, -21.0),
-      new THREE.Vector3(17.5, roofY + 0.45, -21.0),
-      'skyrail',
-      false,
-      'cyan'
-    );
-    // 2. West Skyline Rail: VINYL 88 roof -> SOLAR CAFE roof (over the West avenue!)
-    this.addRail(
-      new THREE.Vector3(-19.5, roofY + 0.45, -17.0),
-      new THREE.Vector3(-19.5, roofY + 0.45, 17.0),
-      'skyrail',
-      false,
-      'yellow'
-    );
-    // 3. East Skyline Rail: PIXEL LAB roof -> RAMEN 01 roof (over the East avenue!)
-    this.addRail(
-      new THREE.Vector3(19.5, roofY + 0.45, -17.0),
-      new THREE.Vector3(19.5, roofY + 0.45, 17.0),
-      'skyrail',
-      false,
-      'cyan'
-    );
-
-    // Direct sloped ramp up onto SOLAR CAFE roof from South-West so you can ALSO roll straight onto the skyway!
-    this.addRamp({
-      minX: -27.5,
-      maxX: -21.5,
-      minZ: 30.0,
-      maxZ: 40.5,
-      riseDir: '-z',
-      baseY: 0,
-      peakH: roofY,
-      curvePower: 1.25,
-      surfaceType: 'concrete',
-    });
   }
 
   /**
-   * Builds a colorful parked City Bus on the West street with a kicker ramp behind it
-   * so players can launch over the bus OR grind the bus roof edge!
+   * Populates all 4 downhill city sectors with unmistakable color-coded URBAN OBJECTS:
+   * - Orange Construction Steel-Plate Ramps & Flashing Cones
+   * - Parked Delivery Trucks with Lowered Orange Hydraulic Tailgate Ramps
+   * - Tilted Shipping Container Jumps
+   * - Yellow Bouncy Striped Shop Awnings & Parked Bouncy City Taxis
+   * - Elevated Pedestrian Overpasses & Cyan Skyway/Guardrail Grind Lines
+   * - Animated Chevron Turbo Boost Lanes & 24 Floating Flow Rings
    */
-  private buildCityBusAndKicker(): void {
-    const bx = -13.5;
-    const bz = -3.0;
-    const bw = 2.8;
-    const bh = 2.35;
-    const bl = 7.6;
+  private buildUrbanCourseObjects(): void {
+    // =========================================================================
+    // SECTOR 1: UPTOWN SUNSET HILL (z: 0 -> -150)
+    // =========================================================================
+    // Immediate opening turbo boost straight down the hill!
+    this.addRoadBoostPad(-24, 0);
 
-    // Skateable bus roof deck + solid body collision
+    // 1. Construction Steel-Plate Ramp in center lane -> launch through Flow Ring!
+    this.addConstructionRamp(-48, 0.0, 4.4, 7.5, 1.9);
+    this.addFlowRing(-55, 0.0, 3.6);
+
+    // 2. Curved Cyan Roadside Guardrail along the first sweeping right S-bend!
+    this.addCurvedRoadRail(-68, -112, -8.2, 0.82, 'cyan');
+    this.addFlowRing(-84, -8.2, 2.2);
+    this.addFlowRing(-100, -8.2, 2.2);
+
+    // 3. Parked Delivery Truck with Lowered Orange Tailgate Ramp on right lane!
+    this.addDeliveryTruckRamp(-92, 4.4, '#00b4c8', 'EXPRESS 01');
+    this.addFlowRing(-104, 4.4, 4.5);
+
+    // 4. Bouncy Yellow Taxi on left lane -> spring over the crosswalk into Sector 2!
+    this.addBounceTaxi(-128, -3.5);
+    this.addFlowRing(-135, -3.5, 5.2);
+
+    this.addRoadBoostPad(-140, 3.2);
+
+    // =========================================================================
+    // SECTOR 2: MARKET BOULEVARD & OVERPASS (z: -150 -> -300)
+    // =========================================================================
+    // 5. Elevated Pedestrian Overpass spanning the avenue at z = -195!
+    //    Two ways up: Left Bouncy Striped Cafe Awning OR Right Orange Construction Ramp!
+    this.addBounceAwningOnRoad(-176, -6.5, '#ffbe0b');
+    this.addConstructionRamp(-182, 5.2, 4.2, 9.5, 3.4);
+    this.addPedestrianOverpass(-202, 16.0, 4.0);
+    this.addFlowRing(-202, -5.0, 5.5);
+    this.addFlowRing(-202, 5.0, 5.5);
+
+    // Long elevated Cyan Skyway Rail flying straight OFF the Overpass down the boulevard!
+    this.addSkywayRail(-210, -252, 0.0, 4.2, 1.2, 'cyan');
+    this.addFlowRing(-224, 0.0, 4.4);
+    this.addFlowRing(-240, 0.0, 3.4);
+
+    // Lower Street Alternative under the Skyway: Boost Pad + Parked City Bus + Construction Ramp!
+    this.addRoadBoostPad(-218, -5.0);
+    this.addDeliveryTruckRamp(-258, -4.6, '#ff6b9d', 'TOKYO CARGO');
+    this.addFlowRing(-270, -4.6, 4.6);
+
+    // Right-side Curved Yellow Guardrail into Sector 3
+    this.addCurvedRoadRail(-255, -296, 8.2, 0.85, 'yellow');
+    this.addFlowRing(-276, 8.2, 2.2);
+
+    // =========================================================================
+    // SECTOR 3: EXPRESSWAY S-CURVES & CONTAINER DETOUR (z: -300 -> -455)
+    // =========================================================================
+    this.addRoadBoostPad(-312, 0.0);
+
+    // 6. Tilted Shipping Container Launch Bridge in center!
+    this.addContainerJump(-334, -2.5, '#00b4c8', 'SOLAR CARGO');
+    this.addFlowRing(-348, -2.5, 4.8);
+
+    // 7. S-Curve Shortcut Skyrail cutting boldly above the sweeping curve!
+    this.addBounceTaxi(-356, 4.2);
+    this.addSkywayRail(-365, -412, 4.2, 3.8, 3.6, 'cyan');
+    this.addFlowRing(-380, 4.2, 5.2);
+    this.addFlowRing(-398, 4.2, 5.0);
+
+    // Lower street line: Twin Construction Ramps + Boost Pad
+    this.addRoadBoostPad(-378, -4.5);
+    this.addConstructionRamp(-402, -4.2, 4.6, 8.0, 2.2);
+    this.addFlowRing(-410, -4.2, 4.0);
+
+    // 8. Second Delivery Truck Tailgate Jump leading into Harbor Sprint!
+    this.addDeliveryTruckRamp(-430, 3.6, '#ffbe0b', 'SURF VAN');
+    this.addFlowRing(-442, 3.6, 4.6);
+
+    // =========================================================================
+    // SECTOR 4: HARBORFRONT FINAL SPRINT (z: -455 -> -580 FINISH!)
+    // =========================================================================
+    this.addRoadBoostPad(-466, 0.0);
+    this.addRoadBoostPad(-498, -4.2);
+    this.addRoadBoostPad(-498, 4.2);
+
+    // Dual Parallel Cyan Finish-Approach Grind Rails!
+    this.addCurvedRoadRail(-480, -532, -6.5, 0.85, 'cyan');
+    this.addCurvedRoadRail(-480, -532, 6.5, 0.85, 'yellow');
+    this.addFlowRing(-506, -6.5, 2.3);
+    this.addFlowRing(-506, 6.5, 2.3);
+
+    // Giant Center Harbor Container Mega-Kicker launching right through the Checkered Finish Arch!
+    this.addConstructionRamp(-548, 0.0, 6.2, 11.0, 3.2);
+    this.addFlowRing(-564, 0.0, 5.4);
+    this.addFlowRing(-578, 0.0, 4.6);
+  }
+
+  /**
+   * 🟠 Construction Steel-Plate Launch Ramp with hazard sawhorses & safety cones.
+   */
+  private addConstructionRamp(
+    zStart: number,
+    offsetX: number,
+    width: number,
+    length: number,
+    peakHeight: number
+  ): void {
+    const zEnd = zStart - length;
+    const cx = this.getRoadCenterX((zStart + zEnd) * 0.5) + offsetX;
+    const yStart = this.getRoadBaseY(zStart);
+    const yEnd = this.getRoadBaseY(zEnd) + peakHeight;
+
+    this.ramps.push({
+      minX: cx - width * 0.5,
+      maxX: cx + width * 0.5,
+      minZ: zEnd,
+      maxZ: zStart,
+      startY: yStart,
+      endY: yEnd,
+      surfaceType: 'metal',
+    });
+
+    // Build custom sloped steel deck mesh resting flush on downhill street
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(length, yEnd - yStart);
+    shape.lineTo(length, this.getRoadBaseY(zEnd) - yStart);
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
+    geo.rotateY(Math.PI / 2);
+    geo.translate(cx - width * 0.5, yStart, zStart);
+    geo.computeVertexNormals();
+
+    const base = new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({ color: '#2b303d', roughness: 0.75, metalness: 0.3 })
+    );
+    base.castShadow = true;
+    base.receiveShadow = true;
+    this.group.add(base);
+
+    // Bright electric-coral hazard-arrow top steel plate!
+    const slopeLen = Math.hypot(length, yEnd - yStart);
+    const slopePitch = Math.atan2(yEnd - yStart, length);
+    const topPlate = new THREE.Mesh(new THREE.BoxGeometry(width + 0.08, 0.14, slopeLen), this.urbanRampMat);
+    topPlate.position.set(cx, (yStart + yEnd) * 0.5 + 0.04, (zStart + zEnd) * 0.5);
+    topPlate.rotation.x = slopePitch;
+    topPlate.castShadow = true;
+    topPlate.receiveShadow = true;
+    this.group.add(topPlate);
+
+    // Bright orange & white traffic cones flanking the ramp entrance!
+    const coneMat = new THREE.MeshStandardMaterial({ color: '#ff4d24', roughness: 0.45 });
+    for (const side of [-1, 1]) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.72, 10), coneMat);
+      cone.position.set(cx + side * (width * 0.5 + 0.45), yStart + 0.36, zStart + 0.4);
+      cone.castShadow = true;
+      this.group.add(cone);
+    }
+  }
+
+  /**
+   * 🟠 Parked Colorful Delivery Truck with lowered orange hydraulic tailgate ramp!
+   * Ride straight up the tailgate -> across the cargo box roof -> launch off the cab!
+   */
+  private addDeliveryTruckRamp(
+    zTailStart: number,
+    offsetX: number,
+    bodyHex: string,
+    label: string
+  ): void {
+    const truckW = 3.2;
+    const rampLen = 5.4;
+    const boxLen = 7.4;
+    const roofH = 2.35;
+
+    const zBoxStart = zTailStart - rampLen;
+    const zBoxEnd = zBoxStart - boxLen;
+    const cx = this.getRoadCenterX((zBoxStart + zBoxEnd) * 0.5) + offsetX;
+    const yTail = this.getRoadBaseY(zTailStart);
+    const yRoof = this.getRoadBaseY((zBoxStart + zBoxEnd) * 0.5) + roofH;
+
+    // 1. Lowered orange hydraulic tailgate ramp
+    this.ramps.push({
+      minX: cx - truckW * 0.5 - 0.1,
+      maxX: cx + truckW * 0.5 + 0.1,
+      minZ: zBoxStart,
+      maxZ: zTailStart,
+      startY: yTail,
+      endY: yRoof,
+      surfaceType: 'metal',
+    });
+
+    const slopeLen = Math.hypot(rampLen, yRoof - yTail);
+    const pitch = Math.atan2(yRoof - yTail, rampLen);
+    const tailgate = new THREE.Mesh(new THREE.BoxGeometry(truckW, 0.16, slopeLen), this.urbanRampMat);
+    tailgate.position.set(cx, (yTail + yRoof) * 0.5, (zTailStart + zBoxStart) * 0.5);
+    tailgate.rotation.x = pitch;
+    tailgate.castShadow = true;
+    tailgate.receiveShadow = true;
+    this.group.add(tailgate);
+
+    // 2. Skateable Truck Cargo Roof Deck
     this.decks.push({
-      minX: bx - bw * 0.5,
-      maxX: bx + bw * 0.5,
-      minZ: bz - bl * 0.5,
-      maxZ: bz + bl * 0.5,
-      height: bh,
+      minX: cx - truckW * 0.5,
+      maxX: cx + truckW * 0.5,
+      minZ: zBoxEnd,
+      maxZ: zBoxStart,
+      height: yRoof,
       surfaceType: 'roof',
     });
-    this.walls.push({
-      minX: bx - bw * 0.5,
-      maxX: bx + bw * 0.5,
-      minZ: bz - bl * 0.5,
-      maxZ: bz + bl * 0.5,
-      topY: bh - 0.1,
-      bottomY: 0,
+
+    const roadMidY = this.getRoadBaseY((zBoxStart + zBoxEnd) * 0.5);
+    const cargoTex = createContainerTexture(bodyHex, label);
+    const cargoMat = new THREE.MeshStandardMaterial({ map: cargoTex, roughness: 0.42 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: '#fff8ea', roughness: 0.5 });
+
+    const cargoBox = new THREE.Mesh(
+      new THREE.BoxGeometry(truckW, roofH - 0.45, boxLen),
+      [cargoMat, cargoMat, roofMat, roofMat, cargoMat, cargoMat]
+    );
+    cargoBox.position.set(cx, roadMidY + (roofH - 0.45) * 0.5 + 0.45, (zBoxStart + zBoxEnd) * 0.5);
+    cargoBox.castShadow = true;
+    cargoBox.receiveShadow = true;
+    this.group.add(cargoBox);
+
+    // Truck cab at front (-Z)
+    const cab = new THREE.Mesh(
+      new THREE.BoxGeometry(truckW - 0.15, 1.9, 2.2),
+      new THREE.MeshStandardMaterial({ color: '#fffaf0', roughness: 0.35 })
+    );
+    cab.position.set(cx, roadMidY + 1.35, zBoxEnd - 1.15);
+    cab.castShadow = true;
+    this.group.add(cab);
+
+    const windshield = new THREE.Mesh(
+      new THREE.BoxGeometry(truckW - 0.4, 0.75, 0.12),
+      new THREE.MeshStandardMaterial({ color: '#1b263b', metalness: 0.85, roughness: 0.1 })
+    );
+    windshield.position.set(cx, roadMidY + 1.75, zBoxEnd - 2.25);
+    this.group.add(windshield);
+
+    // Cyan grind edge along the truck roof!
+    this.addRailSegment(
+      new THREE.Vector3(cx - truckW * 0.46, yRoof + 0.08, zBoxStart - 0.2),
+      new THREE.Vector3(cx - truckW * 0.46, yRoof + 0.08, zBoxEnd + 0.2),
+      'ledge',
+      'cyan'
+    );
+  }
+
+  /**
+   * 🟠 Tilted Corrugated Shipping Container Jump Bridge!
+   */
+  private addContainerJump(
+    zStart: number,
+    offsetX: number,
+    hex: string,
+    label: string
+  ): void {
+    const w = 4.2;
+    const len = 10.5;
+    const peak = 2.6;
+    const zEnd = zStart - len;
+    const cx = this.getRoadCenterX((zStart + zEnd) * 0.5) + offsetX;
+    const yStart = this.getRoadBaseY(zStart);
+    const yEnd = this.getRoadBaseY(zEnd) + peak;
+
+    this.ramps.push({
+      minX: cx - w * 0.5,
+      maxX: cx + w * 0.5,
+      minZ: zEnd,
+      maxZ: zStart,
+      startY: yStart,
+      endY: yEnd,
+      surfaceType: 'metal',
     });
 
-    const busGroup = new THREE.Group();
-    busGroup.position.set(bx, 0, bz);
+    const tex = createContainerTexture(hex, label);
+    const sideMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45 });
+    const slopeLen = Math.hypot(len, yEnd - yStart);
+    const pitch = Math.atan2(yEnd - yStart, len);
 
-    const bodyLower = new THREE.Mesh(
-      new THREE.BoxGeometry(bw, 1.15, bl),
-      new THREE.MeshStandardMaterial({ color: '#00b4c8', roughness: 0.35, metalness: 0.15 })
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(w, 2.2, slopeLen),
+      [sideMat, sideMat, this.urbanRampMat, sideMat, sideMat, sideMat]
     );
-    bodyLower.position.y = 0.88;
-    bodyLower.castShadow = true;
-    bodyLower.receiveShadow = true;
-    busGroup.add(bodyLower);
+    box.position.set(cx, (yStart + yEnd) * 0.5 - 1.05, (zStart + zEnd) * 0.5);
+    box.rotation.x = pitch;
+    box.castShadow = true;
+    box.receiveShadow = true;
+    this.group.add(box);
+  }
 
-    const bodyUpper = new THREE.Mesh(
-      new THREE.BoxGeometry(bw - 0.06, 0.9, bl - 0.08),
-      new THREE.MeshStandardMaterial({ color: '#fff8ea', roughness: 0.35 })
+  /**
+   * 🟡 Bouncy Yellow City Taxi with soft-top "BOING!" roof launcher!
+   */
+  private addBounceTaxi(z: number, offsetX: number): void {
+    const cx = this.getRoadCenterX(z) + offsetX;
+    const y = this.getRoadBaseY(z);
+
+    const taxi = new THREE.Group();
+    taxi.position.set(cx, y, z);
+
+    const yellowMat = new THREE.MeshStandardMaterial({ color: '#ffbe0b', roughness: 0.32, metalness: 0.2 });
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.8, 4.8), yellowMat);
+    lower.position.y = 0.65;
+    lower.castShadow = true;
+    taxi.add(lower);
+
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.72, 2.6),
+      new THREE.MeshStandardMaterial({ color: '#1b263b', metalness: 0.75, roughness: 0.15 })
     );
-    bodyUpper.position.y = 1.9;
-    bodyUpper.castShadow = true;
-    busGroup.add(bodyUpper);
+    cabin.position.y = 1.35;
+    cabin.castShadow = true;
+    taxi.add(cabin);
 
-    // Tinted panoramic windows
-    const glassMat = new THREE.MeshStandardMaterial({ color: '#1b263b', roughness: 0.12, metalness: 0.8 });
-    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.02, 0.62, bl - 0.9), glassMat);
-    sideGlass.position.y = 1.86;
-    busGroup.add(sideGlass);
-
-    const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.35, 0.72, bl + 0.02), glassMat);
-    frontGlass.position.y = 1.84;
-    busGroup.add(frontGlass);
-
-    // Warm yellow stripe + headlights
-    const busStripe = new THREE.Mesh(
-      new THREE.BoxGeometry(bw + 0.04, 0.18, bl + 0.04),
-      this.yellowRailMat
+    // Bright BOING striped bouncy roof pad!
+    const bounceTop = new THREE.Mesh(
+      new THREE.BoxGeometry(2.35, 0.2, 3.2),
+      new THREE.MeshStandardMaterial({ map: createAwningTexture('#ffbe0b'), roughness: 0.4 })
     );
-    busStripe.position.y = 1.32;
-    busGroup.add(busStripe);
+    bounceTop.position.y = 1.78;
+    bounceTop.castShadow = true;
+    taxi.add(bounceTop);
 
-    // 4 rubber bus wheels
-    const wheelMat = new THREE.MeshStandardMaterial({ color: '#1a1c22', roughness: 0.9 });
+    // Wheels
+    const wheelMat = new THREE.MeshStandardMaterial({ color: '#181a20', roughness: 0.9 });
     for (const sx of [-1, 1]) {
-      for (const sz of [-2.3, 2.3]) {
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.34, 14), wheelMat);
+      for (const sz of [-1.45, 1.45]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12), wheelMat);
         w.rotation.z = Math.PI / 2;
-        w.position.set(sx * (bw * 0.48), 0.42, sz);
-        busGroup.add(w);
+        w.position.set(sx * 1.12, 0.34, sz);
+        taxi.add(w);
       }
     }
-    this.group.add(busGroup);
 
-    // Bus roof grind rail!
-    this.addRail(new THREE.Vector3(bx + bw * 0.45, bh + 0.06, bz - bl * 0.46), new THREE.Vector3(bx + bw * 0.45, bh + 0.06, bz + bl * 0.46), 'ledge', true, 'yellow');
-
-    // Orange Launch Kicker directly aligned behind the bus to send huge Bus-Gap airs!
-    this.addRamp({
-      minX: bx - 1.8,
-      maxX: bx + 1.8,
-      minZ: bz + bl * 0.5 + 1.0,
-      maxZ: bz + bl * 0.5 + 6.2,
-      riseDir: '-z',
-      baseY: 0,
-      peakH: 1.85,
-      curvePower: 1.4,
-      surfaceType: 'concrete',
-    });
-  }
-
-  private buildSubwayStairPlaza(): void {
-    const topH = 1.8;
-
-    // East Plaza Subway Entrance Deck + Roll-In + 7-Step Stair Set + Glowing Yellow & Cyan Down-Rails
-    this.addRamp({
-      minX: 11.2,
-      maxX: 17.8,
-      minZ: 2.0,
-      maxZ: 8.5,
-      riseDir: '-z',
-      baseY: 0,
-      peakH: topH,
-      curvePower: 1.0,
-      surfaceType: 'concrete',
-    });
-    this.addDeck({
-      minX: 11.2,
-      maxX: 17.8,
-      minZ: -4.5,
-      maxZ: 2.0,
-      height: topH,
-      surfaceType: 'concrete',
-    });
-    this.addRamp({
-      minX: 11.2,
-      maxX: 17.8,
-      minZ: -10.5,
-      maxZ: -4.5,
-      riseDir: '+z',
-      baseY: 0,
-      peakH: topH,
-      curvePower: 1.0,
-      surfaceType: 'concrete',
-    });
-
-    // Crisp visual stair steps
-    const steps = 7;
-    const stepD = 6.0 / steps;
-    const stepH = topH / steps;
-    for (let i = 0; i < steps; i++) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(6.62, 0.09, stepD * 0.94), this.deckMat);
-      m.position.set(14.5, (i + 1) * stepH - 0.045, -10.5 + (i + 0.5) * stepD);
-      m.receiveShadow = true;
-      m.castShadow = true;
-      this.group.add(m);
-    }
-
-    // Twin subway handrails
-    this.addRail(new THREE.Vector3(11.6, topH + 0.62, -4.5), new THREE.Vector3(11.6, 0.62, -10.5), 'rail', false, 'yellow');
-    this.addRail(new THREE.Vector3(17.4, topH + 0.62, -4.5), new THREE.Vector3(17.4, 0.62, -10.5), 'rail', false, 'cyan');
-  }
-
-  private buildAvenueQuarterPipes(): void {
-    // Giant North Coastal Quarter-Pipe (rises toward -Z)
-    this.addRamp({ minX: -14, maxX: 14, minZ: -45.0, maxZ: -37.0, riseDir: '-z', baseY: 0, peakH: 4.1, curvePower: 2.1, surfaceType: 'concrete' });
-    this.addDeck({ minX: -14, maxX: 14, minZ: -49.5, maxZ: -45.0, height: 4.1, surfaceType: 'concrete' });
-    this.addRail(new THREE.Vector3(-13.8, 4.16, -45.0), new THREE.Vector3(13.8, 4.16, -45.0), 'rail', true, 'coral');
-
-    // Giant South Coastal Quarter-Pipe (rises toward +Z)
-    this.addRamp({ minX: -14, maxX: 14, minZ: 37.0, maxZ: 45.0, riseDir: '+z', baseY: 0, peakH: 4.1, curvePower: 2.1, surfaceType: 'concrete' });
-    this.addDeck({ minX: -14, maxX: 14, minZ: 45.0, maxZ: 49.5, height: 4.1, surfaceType: 'concrete' });
-    this.addRail(new THREE.Vector3(-13.8, 4.16, 45.0), new THREE.Vector3(13.8, 4.16, 45.0), 'rail', true, 'cyan');
-
-    // East & West Avenue Return Banks
-    this.addRamp({ minX: -46.0, maxX: -39.5, minZ: -11, maxZ: 11, riseDir: '-x', baseY: 0, peakH: 3.1, curvePower: 1.65, surfaceType: 'concrete' });
-    this.addDeck({ minX: -49.5, maxX: -46.0, minZ: -11, maxZ: 11, height: 3.1, surfaceType: 'concrete' });
-    this.addRail(new THREE.Vector3(-46.0, 3.16, -10.8), new THREE.Vector3(-46.0, 3.16, 10.8), 'rail', true, 'yellow');
-
-    this.addRamp({ minX: 39.5, maxX: 46.0, minZ: -11, maxZ: 11, riseDir: '+x', baseY: 0, peakH: 3.1, curvePower: 1.65, surfaceType: 'concrete' });
-    this.addDeck({ minX: 46.0, maxX: 49.5, minZ: -11, maxZ: 11, height: 3.1, surfaceType: 'concrete' });
-    this.addRail(new THREE.Vector3(46.0, 3.16, -10.8), new THREE.Vector3(46.0, 3.16, 10.8), 'rail', true, 'coral');
-  }
-
-  private buildBoostPads(): void {
-    // Intuitively placed right in front of the player spawn, kickers, and big quarter-pipes!
-    const pads: [number, number, number, number][] = [
-      [0, 15.5, 0, -1], // Right ahead on drop-in -> rockets you into the Center Pyramid!
-      [0, -15.5, 0, -1], // Launches into the giant North Quarter-Pipe!
-      [0, 26.5, 0, 1], // Launches into the giant South Quarter-Pipe!
-      [-13.5, 11.5, 0, -1], // Straight into the City Bus Kicker!
-      [14.5, 13.5, 0, -1], // Straight up the East Subway Plaza & down-rails!
-      [-24.5, 42.5, 0, -1], // Rockets straight up the SOLAR CAFE Rooftop Ramp!
-    ];
-
-    const mat = new THREE.MeshBasicMaterial({
-      map: this.boostTex,
-      transparent: false,
-    });
-
-    pads.forEach(([x, z, dx, dz], idx) => {
-      const dir = new THREE.Vector3(dx, 0, dz).normalize();
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 5.2), mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.rotation.z = Math.atan2(-dir.x, -dir.z);
-      mesh.position.set(x, 0.024, z);
-      this.group.add(mesh);
-
-      this.boostPads.push({
-        id: `boost_${idx}`,
-        pos: new THREE.Vector3(x, 0, z),
-        dir,
-        halfW: 1.55,
-        halfL: 2.7,
-        cooldown: 0,
-      });
-    });
-  }
-
-  private addBounceAwning(
-    cx: number,
-    cz: number,
-    sx: number,
-    sz: number,
-    height: number,
-    stripeHex: string,
-    launchVy: number
-  ): void {
-    const awningGroup = new THREE.Group();
-    awningGroup.position.set(cx, height, cz);
-
-    const tex = createAwningTexture(stripeHex);
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45 });
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.24, sz), mat);
-    canopy.castShadow = true;
-    canopy.receiveShadow = true;
-    awningGroup.add(canopy);
-
-    // Bright marigold spring coils underneath so players visually read "BOUNCY!"
-    const springMat = new THREE.MeshStandardMaterial({ color: '#ffbe0b', metalness: 0.6, roughness: 0.25 });
-    for (const dz of [-sz * 0.34, sz * 0.34]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, height, 8), springMat);
-      post.position.set(0, -height * 0.5, dz);
-      awningGroup.add(post);
-    }
-
-    this.group.add(awningGroup);
+    this.group.add(taxi);
 
     this.bouncePads.push({
-      id: `bounce_${this.bouncePads.length}`,
-      pos: new THREE.Vector3(cx, height, cz),
-      halfW: sx * 0.5 + 0.35,
-      halfL: sz * 0.5 + 0.35,
-      topY: height + 0.14,
-      launchVy,
-      mesh: awningGroup,
+      id: `taxi_bounce_${this.bouncePads.length}`,
+      pos: new THREE.Vector3(cx, y + 1.85, z),
+      halfW: 1.55,
+      halfL: 2.6,
+      topY: y + 1.92,
+      launchVy: 16.2,
+      mesh: taxi,
       squash: 0,
       cooldown: 0,
     });
   }
 
   /**
-   * 16 Glowing Floating Flow Rings placed along exciting stunt lines to intuitively
-   * draw players toward the rooftops, skyline rails, bus gap, and quarter-pipes!
+   * 🟡 Bouncy Striped Cafe Awning right beside the sidewalk launching onto overpasses!
    */
-  private buildFlowRings(): void {
-    const spots: [number, number, number][] = [
-      // Center pyramid line
-      [0, 3.1, 0],
-      // City Bus jump arc!
-      [-13.5, 4.4, -2.5],
-      // North Quarter-Pipe huge air!
-      [0, 6.4, -44.0],
-      // South Quarter-Pipe huge air!
-      [0, 6.4, 44.0],
-      // North Skyline Rail (3 rings across the avenue high in the sky!)
-      [-9.0, 5.8, -21.0],
-      [0.0, 5.8, -21.0],
-      [9.0, 5.8, -21.0],
-      // West Skyline Rail (VINYL 88 -> SOLAR CAFE)
-      [-19.5, 5.8, -7.0],
-      [-19.5, 5.8, 7.0],
-      // East Skyline Rail (PIXEL LAB -> RAMEN 01)
-      [19.5, 5.8, -7.0],
-      [19.5, 5.8, 7.0],
-      // Rooftop bonus rings (rewards bouncing off shop awnings!)
-      [-24.5, 5.6, -23.5],
-      [-24.5, 5.6, 23.5],
-      [24.5, 5.6, -23.5],
-      [24.5, 5.6, 23.5],
-      // East Subway stair rail drop!
-      [14.5, 3.4, -7.5],
-    ];
+  private addBounceAwningOnRoad(z: number, offsetX: number, stripeHex: string): void {
+    const cx = this.getRoadCenterX(z) + offsetX;
+    const y = this.getRoadBaseY(z);
+    const h = 1.35;
 
-    const ringGeo = new THREE.TorusGeometry(0.95, 0.11, 10, 26);
-    const coreGeo = new THREE.OctahedronGeometry(0.32, 0);
-    const ringMat = new THREE.MeshStandardMaterial({
-      color: '#ffbe0b',
-      emissive: '#ff8800',
-      emissiveIntensity: 0.75,
-      metalness: 0.5,
-      roughness: 0.2,
-    });
-    const coreMat = new THREE.MeshStandardMaterial({
-      color: '#00f0ff',
-      emissive: '#00a8c2',
-      emissiveIntensity: 0.85,
-      metalness: 0.4,
-      roughness: 0.15,
-    });
+    const grp = new THREE.Group();
+    grp.position.set(cx, y + h, z);
 
-    spots.forEach(([x, y, z], idx) => {
-      const grp = new THREE.Group();
-      grp.position.set(x, y, z);
-      const torus = new THREE.Mesh(ringGeo, ringMat);
-      const core = new THREE.Mesh(coreGeo, coreMat);
-      grp.add(torus, core);
-      this.group.add(grp);
+    const canopy = new THREE.Mesh(
+      new THREE.BoxGeometry(3.8, 0.24, 6.2),
+      new THREE.MeshStandardMaterial({ map: createAwningTexture(stripeHex), roughness: 0.42 })
+    );
+    canopy.castShadow = true;
+    grp.add(canopy);
 
-      this.flowRings.push({
-        id: `ring_${idx}`,
-        pos: new THREE.Vector3(x, y, z),
-        radius: 1.55,
-        collected: false,
-        mesh: grp,
-        phase: idx * 0.65,
-      });
+    for (const dz of [-2.2, 2.2]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, h, 8), this.yellowRailMat);
+      post.position.set(0, -h * 0.5, dz);
+      grp.add(post);
+    }
+
+    this.group.add(grp);
+
+    this.bouncePads.push({
+      id: `awning_bounce_${this.bouncePads.length}`,
+      pos: new THREE.Vector3(cx, y + h, z),
+      halfW: 2.2,
+      halfL: 3.4,
+      topY: y + h + 0.15,
+      launchVy: 16.5,
+      mesh: grp,
+      squash: 0,
+      cooldown: 0,
     });
   }
 
-  private buildColorfulCityProps(): void {
-    // 1. Vibrant Street Vending Machines & Traffic Lights on Street Corners
-    const vendingColors = ['#ff4d24', '#00b4c8', '#ffbe0b', '#ff5ea8'];
-    const vendingSpots: [number, number][] = [
-      [-12, -33],
-      [12, -33],
-      [-12, 33],
-      [12, 33],
-    ];
-    vendingSpots.forEach(([vx, vz], idx) => {
-      const vm = new THREE.Group();
-      vm.position.set(vx, 0, vz);
-      const box = new THREE.Mesh(
-        new THREE.BoxGeometry(1.1, 2.0, 0.8),
-        new THREE.MeshStandardMaterial({ color: vendingColors[idx % vendingColors.length], roughness: 0.35 })
-      );
-      box.position.y = 1.0;
-      box.castShadow = true;
-      vm.add(box);
+  /**
+   * Elevated Urban Pedestrian Overpass Bridge spanning across the avenue!
+   */
+  private addPedestrianOverpass(zCenter: number, lengthZ: number, clearanceY: number): void {
+    const cx = this.getRoadCenterX(zCenter);
+    const baseY = this.getRoadBaseY(zCenter);
+    const deckY = baseY + clearanceY;
+    const widthX = 18.0;
 
-      const glass = new THREE.Mesh(
-        new THREE.BoxGeometry(0.84, 1.05, 0.84),
-        new THREE.MeshStandardMaterial({ color: '#fff7e0', emissive: '#ffd98a', emissiveIntensity: 0.5 })
-      );
-      glass.position.y = 1.28;
-      vm.add(glass);
-      this.group.add(vm);
-
-      this.walls.push({ minX: vx - 0.65, maxX: vx + 0.65, minZ: vz - 0.5, maxZ: vz + 0.5, topY: 2.0, bottomY: 0 });
+    this.decks.push({
+      minX: cx - widthX * 0.5,
+      maxX: cx + widthX * 0.5,
+      minZ: zCenter - lengthZ * 0.5,
+      maxZ: zCenter + lengthZ * 0.5,
+      height: deckY,
+      surfaceType: 'concrete',
     });
 
-    // 2. Stylized Lush Emerald Palm Trees around the Coastal Perimeter
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#9c785c', roughness: 0.88 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: '#1fb57a', roughness: 0.62 });
-    const treeSpots: [number, number][] = [
-      [-42, -42],
-      [42, -42],
-      [-42, 42],
-      [42, 42],
-      [-42, -20],
-      [42, -20],
-      [-42, 20],
-      [42, 20],
-      [-22, -44],
-      [22, -44],
-    ];
-    for (const [tx, tz] of treeSpots) {
-      const tree = new THREE.Group();
-      tree.position.set(tx, 0, tz);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.28, 7.6, 8), trunkMat);
-      trunk.position.y = 3.8;
-      trunk.castShadow = true;
-      tree.add(trunk);
+    const deckMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(widthX, 0.48, lengthZ),
+      new THREE.MeshStandardMaterial({ color: '#f3eee2', roughness: 0.7 })
+    );
+    deckMesh.position.set(cx, deckY - 0.24, zCenter);
+    deckMesh.castShadow = true;
+    deckMesh.receiveShadow = true;
+    this.group.add(deckMesh);
 
-      const crown = new THREE.Group();
-      crown.position.y = 7.5;
-      for (let f = 0; f < 7; f++) {
-        const a = (f / 7) * Math.PI * 2 + tx * 0.2;
-        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.55, 3.6, 4), leafMat);
-        frond.scale.set(1, 1, 0.26);
-        frond.position.set(Math.cos(a) * 1.5, -0.25, Math.sin(a) * 1.5);
-        frond.rotation.z = -Math.PI * 0.62;
-        frond.rotation.y = -a;
-        frond.castShadow = true;
-        crown.add(frond);
-      }
-      tree.add(crown);
-      this.group.add(tree);
+    // Side structural pillars on sidewalks
+    const pillarMat = new THREE.MeshStandardMaterial({ color: '#1b2030', roughness: 0.4 });
+    for (const sx of [-1, 1]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.9, clearanceY + 1.0, 1.4), pillarMat);
+      p.position.set(cx + sx * (widthX * 0.5 - 0.5), baseY + clearanceY * 0.5 - 0.5, zCenter);
+      p.castShadow = true;
+      this.group.add(p);
     }
 
-    // 3. Colorful Pastel Distant City Skyline Towers (coral, cyan, warm cream, slate-indigo!)
-    const towerPalette = ['#ff8566', '#4cc9d8', '#ffd275', '#5c6bc0', '#ff6e9c', '#f5ede0'];
-    const towerCount = 32;
-    for (let i = 0; i < towerCount; i++) {
-      const a = (i / towerCount) * Math.PI * 2;
-      const dist = 82 + (i % 3) * 20;
-      const bw = 10 + ((i * 7) % 12);
-      const bd = 10 + ((i * 5) % 10);
-      const bh = 18 + ((i * 13) % 38);
-      const b = new THREE.Mesh(
-        new THREE.BoxGeometry(bw, bh, bd),
-        new THREE.MeshStandardMaterial({
-          color: towerPalette[i % towerPalette.length],
-          roughness: 0.78,
-        })
+    // Glowing cyan grind railings on both edges of the pedestrian bridge!
+    for (const sx of [-1, 1]) {
+      this.addRailSegment(
+        new THREE.Vector3(cx + sx * (widthX * 0.5 - 0.4), deckY + 0.72, zCenter + lengthZ * 0.48),
+        new THREE.Vector3(cx + sx * (widthX * 0.5 - 0.4), deckY + 0.72, zCenter - lengthZ * 0.48),
+        'rail',
+        'cyan'
       );
-      b.position.set(Math.cos(a) * dist, bh * 0.5 - 0.5, Math.sin(a) * dist);
-      b.rotation.y = -a + 0.15;
-      this.group.add(b);
+    }
+  }
+
+  /**
+   * 🔵 Segmented Curved Roadside Guardrail hugging the sweeping downhill S-bends!
+   */
+  private addCurvedRoadRail(
+    zStart: number,
+    zEnd: number,
+    offsetX: number,
+    heightAboveRoad: number,
+    color: 'cyan' | 'yellow'
+  ): void {
+    const segs = 6;
+    for (let i = 0; i < segs; i++) {
+      const z0 = THREE.MathUtils.lerp(zStart, zEnd, i / segs);
+      const z1 = THREE.MathUtils.lerp(zStart, zEnd, (i + 1) / segs);
+      const p0 = new THREE.Vector3(
+        this.getRoadCenterX(z0) + offsetX,
+        this.getRoadBaseY(z0) + heightAboveRoad,
+        z0
+      );
+      const p1 = new THREE.Vector3(
+        this.getRoadCenterX(z1) + offsetX,
+        this.getRoadBaseY(z1) + heightAboveRoad,
+        z1
+      );
+      this.addRailSegment(p0, p1, 'rail', color);
+
+      // Guardrail post every segment
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.045, 0.05, heightAboveRoad, 8),
+        new THREE.MeshStandardMaterial({ color: '#1e222e', metalness: 0.65, roughness: 0.3 })
+      );
+      post.position.set(p0.x, this.getRoadBaseY(z0) + heightAboveRoad * 0.5, z0);
+      this.group.add(post);
+    }
+  }
+
+  /**
+   * 🔵 Elevated Tram / Monorail Power Rail cutting straight through the sky!
+   */
+  private addSkywayRail(
+    zStart: number,
+    zEnd: number,
+    offsetX: number,
+    startHeight: number,
+    endHeight: number,
+    color: 'cyan' | 'yellow'
+  ): void {
+    const segs = 4;
+    for (let i = 0; i < segs; i++) {
+      const f0 = i / segs;
+      const f1 = (i + 1) / segs;
+      const z0 = THREE.MathUtils.lerp(zStart, zEnd, f0);
+      const z1 = THREE.MathUtils.lerp(zStart, zEnd, f1);
+      const h0 = THREE.MathUtils.lerp(startHeight, endHeight, f0);
+      const h1 = THREE.MathUtils.lerp(startHeight, endHeight, f1);
+      const p0 = new THREE.Vector3(
+        this.getRoadCenterX(z0) + offsetX,
+        this.getRoadBaseY(z0) + h0,
+        z0
+      );
+      const p1 = new THREE.Vector3(
+        this.getRoadCenterX(z1) + offsetX,
+        this.getRoadBaseY(z1) + h1,
+        z1
+      );
+      this.addRailSegment(p0, p1, 'skyrail', color);
+    }
+  }
+
+  private addRailSegment(
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    kind: 'rail' | 'ledge' | 'skyrail',
+    color: 'cyan' | 'yellow'
+  ): void {
+    const dir = new THREE.Vector3().subVectors(end, start);
+    const length = dir.length();
+    dir.normalize();
+
+    this.rails.push({
+      id: `rail_${this.rails.length}`,
+      start: start.clone(),
+      end: end.clone(),
+      radius: kind === 'skyrail' ? 0.095 : 0.065,
+      kind,
+      length,
+      dir,
+    });
+
+    const radius = kind === 'skyrail' ? 0.085 : 0.055;
+    const mat = color === 'cyan' ? this.cyanRailMat : this.yellowRailMat;
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length + 0.04, 10), mat);
+    bar.position.addVectors(start, end).multiplyScalar(0.5);
+    bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    bar.castShadow = true;
+    this.group.add(bar);
+  }
+
+  /**
+   * ⚡ Animated Chevron Turbo Boost Strip flush with the downhill road slope!
+   */
+  private addRoadBoostPad(z: number, offsetX: number): void {
+    const cx = this.getRoadCenterX(z) + offsetX;
+    const y = this.getRoadBaseY(z);
+    const normal = this.getRoadNormal(z);
+    const fwd = this.getRoadForwardXZ(z);
+
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.0, 6.2),
+      new THREE.MeshBasicMaterial({ map: this.boostTex })
+    );
+    const qAlign = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+    const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-fwd.x, -fwd.z));
+    mesh.quaternion.multiplyQuaternions(qAlign, qYaw);
+    mesh.rotateX(-Math.PI / 2);
+    mesh.position.set(cx, y + 0.045, z);
+    this.group.add(mesh);
+
+    this.boostPads.push({
+      id: `boost_${this.boostPads.length}`,
+      pos: new THREE.Vector3(cx, y, z),
+      dir: fwd,
+      halfW: 1.85,
+      halfL: 3.3,
+      cooldown: 0,
+    });
+  }
+
+  private addFlowRing(z: number, offsetX: number, heightAboveRoad: number): void {
+    const cx = this.getRoadCenterX(z) + offsetX;
+    const y = this.getRoadBaseY(z) + heightAboveRoad;
+
+    const grp = new THREE.Group();
+    grp.position.set(cx, y, z);
+
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.95, 0.11, 10, 24),
+      new THREE.MeshStandardMaterial({
+        color: '#ffbe0b',
+        emissive: '#ff8800',
+        emissiveIntensity: 0.75,
+        metalness: 0.5,
+        roughness: 0.2,
+      })
+    );
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.32, 0),
+      new THREE.MeshStandardMaterial({
+        color: '#00f0ff',
+        emissive: '#00a8c2',
+        emissiveIntensity: 0.85,
+      })
+    );
+    grp.add(ring, core);
+    this.group.add(grp);
+
+    this.flowRings.push({
+      id: `ring_${this.flowRings.length}`,
+      pos: new THREE.Vector3(cx, y, z),
+      radius: 1.65,
+      collected: false,
+      mesh: grp,
+      phase: this.flowRings.length * 0.55,
+    });
+  }
+
+  /**
+   * Builds Start Gate, 3 Neon Sector Checkpoint Arches, and Checkered Harbor Finish Arch!
+   */
+  private buildCheckpointAndFinishArches(): void {
+    const gates: { z: number; title: string; sub: string; accent: string; checkered?: boolean; isCheckpoint?: boolean }[] = [
+      { z: -12, title: 'SOLAR HILLS GP', sub: 'DOWNHILL CITY RACE', accent: '#ff4d24' },
+      { z: -150, title: 'SECTOR 02', sub: 'MARKET BOULEVARD', accent: '#00d2df', isCheckpoint: true },
+      { z: -300, title: 'SECTOR 03', sub: 'EXPRESSWAY S-CURVES', accent: '#ffbe0b', isCheckpoint: true },
+      { z: -455, title: 'FINAL SPRINT', sub: 'HARBORFRONT BAY', accent: '#ff5ea8', isCheckpoint: true },
+      { z: -COURSE_LENGTH, title: 'FINISH!', sub: 'SOLAR BAY HARBOR', accent: '#ff4d24', checkered: true },
+    ];
+
+    const pillarMat = new THREE.MeshStandardMaterial({ color: '#181c28', metalness: 0.55, roughness: 0.35 });
+
+    gates.forEach((g) => {
+      const cx = this.getRoadCenterX(g.z);
+      const y = this.getRoadBaseY(g.z);
+      const arch = new THREE.Group();
+      arch.position.set(cx, y, g.z);
+
+      for (const side of [-1, 1]) {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 8.6, 10), pillarMat);
+        p.position.set(side * 10.6, 4.3, 0);
+        p.castShadow = true;
+        arch.add(p);
+
+        const glow = new THREE.Mesh(
+          new THREE.BoxGeometry(0.18, 7.2, 0.18),
+          g.checkered ? this.coralMat : this.cyanRailMat
+        );
+        glow.position.set(side * 10.22, 4.4, 0);
+        arch.add(glow);
+      }
+
+      const tex = createBillboardTexture(g.title, g.sub, '#151926', g.accent, g.checkered);
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(12.8, 2.6, 0.45),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 })
+      );
+      board.position.set(0, 7.8, 0);
+      board.castShadow = true;
+      arch.add(board);
+
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(22.0, 0.36, 0.42), this.coralMat);
+      topBar.position.set(0, 9.32, 0);
+      arch.add(topBar);
+
+      this.group.add(arch);
+
+      if (g.isCheckpoint) {
+        this.checkpoints.push({
+          index: this.checkpoints.length + 1,
+          z: g.z,
+          label: `${g.title} · ${g.sub}`,
+          passed: false,
+        });
+      }
+    });
+  }
+
+  private buildRoadsideProps(): void {
+    // Lush emerald palm trees & modern streetlamps alternating along sidewalks all the way down!
+    const trunkMat = new THREE.MeshStandardMaterial({ color: '#9c785c', roughness: 0.88 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#1fb57a', roughness: 0.62 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: '#222634', metalness: 0.65, roughness: 0.35 });
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: '#fff7e0',
+      emissive: '#ffd280',
+      emissiveIntensity: 1.1,
+    });
+
+    for (let z = -18; z >= -(COURSE_LENGTH + 20); z -= 26) {
+      const cx = this.getRoadCenterX(z);
+      const y = this.getRoadBaseY(z);
+
+      for (const side of [-1, 1]) {
+        const px = cx + side * (ROAD_HALF_W - 0.9);
+        if ((Math.abs(z) / 26) % 2 === 0) {
+          // Palm tree
+          const tree = new THREE.Group();
+          tree.position.set(px, y, z);
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 6.8, 7), trunkMat);
+          trunk.position.y = 3.4;
+          tree.add(trunk);
+          const crown = new THREE.Group();
+          crown.position.y = 6.7;
+          for (let f = 0; f < 6; f++) {
+            const a = (f / 6) * Math.PI * 2 + z;
+            const frond = new THREE.Mesh(new THREE.ConeGeometry(0.48, 3.1, 4), leafMat);
+            frond.scale.set(1, 1, 0.25);
+            frond.position.set(Math.cos(a) * 1.3, -0.2, Math.sin(a) * 1.3);
+            frond.rotation.z = -Math.PI * 0.62;
+            frond.rotation.y = -a;
+            crown.add(frond);
+          }
+          tree.add(crown);
+          this.group.add(tree);
+        } else {
+          // Urban streetlamp arching over bike lane
+          const lamp = new THREE.Group();
+          lamp.position.set(px, y, z);
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 7.6, 8), poleMat);
+          pole.position.y = 3.8;
+          lamp.add(pole);
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.12, 0.12), poleMat);
+          arm.position.set(-side * 0.95, 7.5, 0);
+          lamp.add(arm);
+          const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.12, 0.28), bulbMat);
+          bulb.position.set(-side * 1.75, 7.42, 0);
+          lamp.add(bulb);
+          this.group.add(lamp);
+        }
+      }
     }
   }
 
   public updateProps(delta: number, time: number): void {
     const dt = Math.min(delta, 0.05);
+    this.boostTex.offset.y = -(time * 2.1) % 1.0;
 
-    // Animate chevron boost pad scroll cleanly!
-    this.boostTex.offset.y = -(time * 1.8) % 1.0;
-
-    // Spin & float collectible Flow Rings
     for (const ring of this.flowRings) {
       if (ring.collected) {
         ring.mesh.visible = false;
         continue;
       }
       ring.mesh.visible = true;
-      ring.mesh.position.y = ring.pos.y + Math.sin(time * 2.8 + ring.phase) * 0.24;
-      ring.mesh.rotation.y = time * 1.9 + ring.phase;
+      ring.mesh.position.y = ring.pos.y + Math.sin(time * 2.8 + ring.phase) * 0.22;
+      ring.mesh.rotation.y = time * 2.0 + ring.phase;
     }
 
-    // Springy squash-and-stretch recovery on bouncy awnings
     for (const bp of this.bouncePads) {
       bp.cooldown = Math.max(0, bp.cooldown - dt);
       if (bp.squash > 0.005) {
         bp.squash = Math.max(0, bp.squash - dt * 4.5);
         const bounce = Math.sin(bp.squash * Math.PI * 2.5) * bp.squash * 0.35;
-        bp.mesh.scale.set(1 + bounce * 0.4, 1 - bounce, 1 + bounce * 0.4);
+        bp.mesh.scale.set(1 + bounce * 0.35, 1 - bounce, 1 + bounce * 0.35);
       } else {
         bp.mesh.scale.set(1, 1, 1);
       }
@@ -907,185 +1146,47 @@ export class SkatePark {
     }
   }
 
-  public resetFlowRings(): void {
+  public resetCourseItems(): void {
     for (const r of this.flowRings) {
       r.collected = false;
       r.mesh.visible = true;
     }
-  }
-
-  private addRamp(def: RampDef): void {
-    this.ramps.push(def);
-    const width = def.maxX - def.minX;
-    const depth = def.maxZ - def.minZ;
-    const isZ = def.riseDir === '+z' || def.riseDir === '-z';
-    const segs = def.curvePower > 1.05 ? 20 : 2;
-
-    const shape = new THREE.Shape();
-    const runLen = isZ ? depth : width;
-    shape.moveTo(0, 0);
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs;
-      shape.lineTo(t * runLen, Math.pow(t, def.curvePower) * def.peakH);
-    }
-    shape.lineTo(runLen, 0);
-    shape.closePath();
-
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: isZ ? width : depth, bevelEnabled: false });
-    if (def.riseDir === '+z') {
-      geo.rotateY(-Math.PI / 2);
-      geo.translate(def.maxX, def.baseY, def.minZ);
-    } else if (def.riseDir === '-z') {
-      geo.rotateY(Math.PI / 2);
-      geo.translate(def.minX, def.baseY, def.maxZ);
-    } else if (def.riseDir === '+x') {
-      geo.translate(def.minX, def.baseY, def.minZ);
-    } else {
-      geo.rotateY(Math.PI);
-      geo.translate(def.maxX, def.baseY, def.maxZ);
-    }
-
-    geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, this.rampMat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
-  }
-
-  private addDeck(def: FlatDeckDef): void {
-    this.decks.push(def);
-    const sx = def.maxX - def.minX;
-    const sz = def.maxZ - def.minZ;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, def.height, sz), this.deckMat);
-    mesh.position.set((def.minX + def.maxX) * 0.5, def.height * 0.5, (def.minZ + def.maxZ) * 0.5);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
-  }
-
-  private addRail(
-    start: THREE.Vector3,
-    end: THREE.Vector3,
-    kind: 'rail' | 'ledge' | 'skyrail',
-    isCoping = false,
-    colorTheme: 'cyan' | 'coral' | 'yellow' | 'steel' = 'cyan'
-  ): void {
-    const dir = new THREE.Vector3().subVectors(end, start);
-    const length = dir.length();
-    dir.normalize();
-
-    this.rails.push({
-      id: `rail_${this.rails.length}`,
-      start: start.clone(),
-      end: end.clone(),
-      radius: kind === 'skyrail' ? 0.085 : 0.055,
-      kind,
-      length,
-      dir,
-    });
-
-    const radius = kind === 'skyrail' ? 0.075 : isCoping ? 0.055 : 0.048;
-    const mat =
-      colorTheme === 'cyan'
-        ? this.cyanRailMat
-        : colorTheme === 'coral'
-          ? this.coralRailMat
-          : colorTheme === 'yellow'
-            ? this.yellowRailMat
-            : this.copingMat;
-
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 12), mat);
-    bar.position.addVectors(start, end).multiplyScalar(0.5);
-    bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-    bar.castShadow = true;
-    this.group.add(bar);
-
-    if (!isCoping && kind !== 'skyrail') {
-      const postMat = new THREE.MeshStandardMaterial({ color: '#1e222e', metalness: 0.7, roughness: 0.3 });
-      for (const f of [0.08, 0.92]) {
-        const p = new THREE.Vector3().lerpVectors(start, end, f);
-        const groundY = this.sampleRawFloorHeight(p.x, p.z);
-        const postH = Math.max(0.15, p.y - groundY);
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.04, postH, 8), postMat);
-        post.position.set(p.x, groundY + postH * 0.5, p.z);
-        post.castShadow = true;
-        this.group.add(post);
-      }
+    for (const cp of this.checkpoints) {
+      cp.passed = false;
     }
   }
 
-  private sampleRawFloorHeight(x: number, z: number): number {
-    let h = 0;
-    for (const d of this.decks) {
-      if (x >= d.minX && x <= d.maxX && z >= d.minZ && z <= d.maxZ) {
-        h = Math.max(h, d.height);
-      }
-    }
-    for (const r of this.ramps) {
-      if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) {
-        h = Math.max(h, this.evalRamp(r, x, z).height);
-      }
-    }
-    return h;
-  }
-
-  private evalRamp(r: RampDef, x: number, z: number): { height: number; normal: THREE.Vector3 } {
-    let t = 0;
-    let run = 1;
-    if (r.riseDir === '+z') {
-      run = r.maxZ - r.minZ;
-      t = (z - r.minZ) / run;
-    } else if (r.riseDir === '-z') {
-      run = r.maxZ - r.minZ;
-      t = (r.maxZ - z) / run;
-    } else if (r.riseDir === '+x') {
-      run = r.maxX - r.minX;
-      t = (x - r.minX) / run;
-    } else {
-      run = r.maxX - r.minX;
-      t = (r.maxX - x) / run;
-    }
-    t = Math.max(0, Math.min(1, t));
-    const height = r.baseY + Math.pow(t, r.curvePower) * r.peakH;
-    const slope =
-      t <= 0.0001
-        ? r.curvePower === 1
-          ? r.peakH / run
-          : 0
-        : (r.curvePower * Math.pow(t, r.curvePower - 1) * r.peakH) / run;
-
-    const normal = new THREE.Vector3(0, 1, 0);
-    if (r.riseDir === '+z') normal.set(0, 1, -slope);
-    else if (r.riseDir === '-z') normal.set(0, 1, slope);
-    else if (r.riseDir === '+x') normal.set(-slope, 1, 0);
-    else normal.set(slope, 1, 0);
-    normal.normalize();
-    return { height, normal };
-  }
-
+  /**
+   * Evaluates exact downhill street surface + any urban ramps/truck roofs/overpasses at (x, z).
+   */
   public sampleSurface(x: number, z: number, currentY: number): SurfaceSample {
-    let bestHeight = 0;
-    let bestNormal = new THREE.Vector3(0, 1, 0);
+    let bestHeight = this.getRoadBaseY(z);
+    let bestNormal = this.getRoadNormal(z);
     let isRamp = false;
     let surfaceType: 'concrete' | 'wood' | 'metal' | 'roof' = 'concrete';
 
+    // Elevated decks (truck roofs, pedestrian overpasses)
     for (const d of this.decks) {
-      if (x >= d.minX - 0.16 && x <= d.maxX + 0.16 && z >= d.minZ - 0.16 && z <= d.maxZ + 0.16) {
-        if (d.height <= currentY + 0.62 && d.height >= bestHeight) {
+      if (x >= d.minX - 0.18 && x <= d.maxX + 0.18 && z >= d.minZ - 0.18 && z <= d.maxZ + 0.18) {
+        if (d.height <= currentY + 0.72 && d.height >= bestHeight) {
           bestHeight = d.height;
-          bestNormal.set(0, 1, 0);
+          bestNormal = new THREE.Vector3(0, 1, 0);
           isRamp = false;
           surfaceType = d.surfaceType;
         }
       }
     }
 
+    // Sloped urban ramps (construction plates, lowered truck tailgates, tilted containers)
     for (const r of this.ramps) {
-      if (x >= r.minX - 0.1 && x <= r.maxX + 0.1 && z >= r.minZ - 0.1 && z <= r.maxZ + 0.1) {
-        const res = this.evalRamp(r, x, z);
-        if (res.height <= currentY + 0.78 && res.height >= bestHeight - 0.04) {
-          bestHeight = res.height;
-          bestNormal.copy(res.normal);
+      if (x >= r.minX - 0.14 && x <= r.maxX + 0.14 && z >= r.minZ - 0.14 && z <= r.maxZ + 0.14) {
+        const len = Math.max(0.1, r.maxZ - r.minZ);
+        const t = Math.max(0, Math.min(1, (r.maxZ - z) / len));
+        const h = THREE.MathUtils.lerp(r.startY, r.endY, t);
+        if (h <= currentY + 0.88 && h >= bestHeight - 0.05) {
+          bestHeight = h;
+          const slope = (r.endY - r.startY) / len;
+          bestNormal = new THREE.Vector3(0, 1, slope).normalize();
           isRamp = true;
           surfaceType = r.surfaceType;
         }
@@ -1095,56 +1196,55 @@ export class SkatePark {
     return { height: bestHeight, normal: bestNormal, isRamp, surfaceType };
   }
 
+  /**
+   * Smoothly guides the skater inside the winding avenue corridor & harbor plaza
+   * (sliding smoothly along the storefront edges instead of hard-stopping!).
+   */
   public resolveBoundaries(pos: THREE.Vector3, vel: THREE.Vector3): boolean {
     let hitWall = false;
-    const limit = CITY_HALF_SIZE - 0.7;
 
-    if (pos.x < -limit) {
-      pos.x = -limit;
-      vel.x = Math.abs(vel.x) * 0.45;
-      hitWall = true;
-    } else if (pos.x > limit) {
-      pos.x = limit;
-      vel.x = -Math.abs(vel.x) * 0.45;
+    // Prevent skating backwards past Start Gate
+    if (pos.z > 8.5) {
+      pos.z = 8.5;
+      vel.z = -Math.abs(vel.z) * 0.4;
       hitWall = true;
     }
-    if (pos.z < -limit) {
-      pos.z = -limit;
-      vel.z = Math.abs(vel.z) * 0.45;
+
+    // Harbor seawall past Finish Line
+    const maxFinishZ = -(COURSE_LENGTH + 48);
+    if (pos.z < maxFinishZ) {
+      pos.z = maxFinishZ;
+      vel.z = Math.abs(vel.z) * 0.35;
       hitWall = true;
-    } else if (pos.z > limit) {
-      pos.z = limit;
-      vel.z = -Math.abs(vel.z) * 0.45;
+    }
+
+    // Smooth corridor wall aligned to curved road centerline!
+    const cx = this.getRoadCenterX(pos.z);
+    const halfCorridor = pos.z < -COURSE_LENGTH ? 24.0 : ROAD_HALF_W - 0.75;
+    const minX = cx - halfCorridor;
+    const maxX = cx + halfCorridor;
+
+    if (pos.x < minX) {
+      pos.x = minX;
+      if (vel.x < 0) vel.x = Math.abs(vel.x) * 0.28;
+      hitWall = true;
+    } else if (pos.x > maxX) {
+      pos.x = maxX;
+      if (vel.x > 0) vel.x = -Math.abs(vel.x) * 0.28;
       hitWall = true;
     }
 
     for (const b of this.walls) {
       if (pos.y < b.topY - 0.18) {
-        const margin = 0.44;
+        const margin = 0.4;
         if (
           pos.x > b.minX - margin &&
           pos.x < b.maxX + margin &&
           pos.z > b.minZ - margin &&
           pos.z < b.maxZ + margin
         ) {
-          const dxMin = Math.abs(pos.x - (b.minX - margin));
-          const dxMax = Math.abs(pos.x - (b.maxX + margin));
-          const dzMin = Math.abs(pos.z - (b.minZ - margin));
-          const dzMax = Math.abs(pos.z - (b.maxZ + margin));
-          const m = Math.min(dxMin, dxMax, dzMin, dzMax);
-          if (m === dxMin) {
-            pos.x = b.minX - margin;
-            vel.x = -Math.abs(vel.x) * 0.35;
-          } else if (m === dxMax) {
-            pos.x = b.maxX + margin;
-            vel.x = Math.abs(vel.x) * 0.35;
-          } else if (m === dzMin) {
-            pos.z = b.minZ - margin;
-            vel.z = -Math.abs(vel.z) * 0.35;
-          } else {
-            pos.z = b.maxZ + margin;
-            vel.z = Math.abs(vel.z) * 0.35;
-          }
+          pos.x += pos.x < (b.minX + b.maxX) * 0.5 ? -0.35 : 0.35;
+          vel.x *= -0.3;
           hitWall = true;
         }
       }
@@ -1153,17 +1253,14 @@ export class SkatePark {
     return hitWall;
   }
 
-  /**
-   * Extra-generous arcade magnetic rail snapping (especially for elevated skyline rails!).
-   */
   public findGrindCandidate(
     pos: THREE.Vector3,
     velY: number,
     ignoreRailId: string | null
   ): { rail: RailSegment; point: THREE.Vector3; t: number } | null {
-    if (velY > 3.2) return null;
+    if (velY > 3.4) return null;
 
-    let bestDist = 1.35;
+    let bestDist = 1.45;
     let best: { rail: RailSegment; point: THREE.Vector3; t: number } | null = null;
     const temp = new THREE.Vector3();
 
@@ -1171,15 +1268,15 @@ export class SkatePark {
       if (rail.id === ignoreRailId) continue;
       temp.subVectors(pos, rail.start);
       const proj = temp.dot(rail.dir);
-      if (proj < -0.25 || proj > rail.length + 0.25) continue;
+      if (proj < -0.35 || proj > rail.length + 0.35) continue;
 
       const t = Math.max(0, Math.min(1, proj / rail.length));
       const closest = new THREE.Vector3().lerpVectors(rail.start, rail.end, t);
       const horizDist = Math.hypot(pos.x - closest.x, pos.z - closest.z);
       const vertDiff = pos.y - closest.y;
 
-      const horizWindow = rail.kind === 'skyrail' ? 1.15 : 0.86;
-      if (horizDist < horizWindow && vertDiff > -0.55 && vertDiff < 0.85) {
+      const horizWindow = rail.kind === 'skyrail' ? 1.25 : 0.95;
+      if (horizDist < horizWindow && vertDiff > -0.55 && vertDiff < 0.95) {
         const scoreDist = horizDist + Math.abs(vertDiff) * 0.45;
         if (scoreDist < bestDist) {
           bestDist = scoreDist;
