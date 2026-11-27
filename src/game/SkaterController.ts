@@ -21,25 +21,26 @@ export interface ControlInput {
   grabOrManualHeld: boolean;
 }
 
-const GRAVITY = 24.5;
-const MAX_SPEED = 17.5;
-const PUSH_ACCEL = 15.5;
-const GROUND_DRAG = 0.42;
-const BRAKE_DRAG = 4.6;
+const GRAVITY = 23.0;
+const MAX_CRUISE_SPEED = 19.0;
+const MAX_BOOST_SPEED = 28.5;
+const PUSH_ACCEL = 16.5;
+const GROUND_DRAG = 0.36;
+const BRAKE_DRAG = 4.8;
 
 export class SkaterController {
   public readonly root = new THREE.Group();
   public readonly board = new SkateboardModel();
   public readonly skater = new SkaterModel();
 
-  public readonly position = new THREE.Vector3(0, 0, 17.5);
+  public readonly position = new THREE.Vector3(0, 0, 22.0);
   public readonly velocity = new THREE.Vector3(0, 0, 0);
-  public headingYaw = 0; // 0 means facing -Z (north toward center funbox!)
+  public headingYaw = 0; // 0 = facing North (-Z) through Neon Archway into Solar District!
 
   public mode: SkaterMode = 'ground';
   public ollieCharge = 0;
 
-  // Score & Combo tracking
+  // Score, Combo & Flow Rings
   public score = 0;
   public bestCombo = 0;
   public comboScore = 0;
@@ -47,6 +48,11 @@ export class SkaterController {
   public comboTricks: string[] = [];
   public currentTrickLabel = '';
   public lastEvent: ComboEvent | null = null;
+  public ringsCollected = 0;
+
+  // Arcade boost & mid-air double-jump ("Air Kick")
+  public boostTimer = 0;
+  private airBoostAvailable = true;
 
   // Balance meter for grinds & manuals (-1..1)
   public balance = 0;
@@ -70,10 +76,9 @@ export class SkaterController {
   private airSpinAccum = 0;
   private trickKind: TrickKind = 'none';
   private trickTimer = 0;
-  private trickDuration = 0.42;
+  private trickDuration = 0.4;
   private trickCompleted = true;
   private grabActive = false;
-  private grabTime = 0;
   private airTime = 0;
 
   // Rail grind state
@@ -109,11 +114,13 @@ export class SkaterController {
   }
 
   public reset(): void {
-    this.position.set(0, 0, 18.5);
+    this.position.set(0, 0, 22.0);
     this.velocity.set(0, 0, 0);
     this.headingYaw = 0;
     this.mode = 'ground';
     this.ollieCharge = 0;
+    this.boostTimer = 0;
+    this.airBoostAvailable = true;
     this.comboScore = 0;
     this.comboMultiplier = 0;
     this.comboTricks = [];
@@ -141,7 +148,6 @@ export class SkaterController {
     const dt = Math.min(delta, 0.05);
 
     if (!active) {
-      // Gentle idle stance on title screen
       this.syncTransforms(dt, time, false);
       this.audio.updateContinuous(0, true, false, false);
       return;
@@ -149,6 +155,7 @@ export class SkaterController {
 
     // Decay transient timers
     this.landCompress = Math.max(0, this.landCompress - dt * 3.8);
+    this.boostTimer = Math.max(0, this.boostTimer - dt);
     this.railCooldown = Math.max(0, this.railCooldown - dt);
     if (this.railCooldown <= 0) this.lastRailId = null;
 
@@ -159,7 +166,7 @@ export class SkaterController {
     }
 
     const steerTarget = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-    this.steerSmoothed += (steerTarget - this.steerSmoothed) * Math.min(1, dt * 12);
+    this.steerSmoothed += (steerTarget - this.steerSmoothed) * Math.min(1, dt * 13);
 
     if (this.mode === 'bail') {
       this.updateBail(dt);
@@ -169,6 +176,11 @@ export class SkaterController {
       this.updateAir(dt, input);
     } else {
       this.updateGroundOrManual(dt, input);
+    }
+
+    // Check fun arcade city gimmicks in every active state!
+    if (this.mode !== 'bail') {
+      this.checkCityGimmicks(dt);
     }
 
     const speed = this.getHorizontalSpeed();
@@ -183,18 +195,109 @@ export class SkaterController {
     this.syncTransforms(dt, time, input.forward && this.mode === 'ground');
   }
 
+  private checkCityGimmicks(dt: number): void {
+    // 1. Turbo Boost Pads (Chevron speed strips!)
+    if (this.position.y < 0.75) {
+      for (const pad of this.park.boostPads) {
+        if (pad.cooldown > 0) continue;
+        if (
+          Math.abs(this.position.x - pad.pos.x) <= pad.halfW &&
+          Math.abs(this.position.z - pad.pos.z) <= pad.halfL
+        ) {
+          pad.cooldown = 0.85;
+          this.boostTimer = 1.65;
+          const targetSpd = Math.max(this.getHorizontalSpeed() + 8.5, 25.5);
+          this.velocity.x = pad.dir.x * Math.min(MAX_BOOST_SPEED, targetSpd);
+          this.velocity.z = pad.dir.z * Math.min(MAX_BOOST_SPEED, targetSpd);
+          this.headingYaw = Math.atan2(-pad.dir.x, -pad.dir.z);
+          this.audio.playBoost();
+          this.cameraRig.addShake(0.18);
+          this.fx.emitShockRing(this.position, '#ff4d24', 3.6);
+          this.fx.emitSparks(this.position, pad.dir.clone().negate(), 12);
+          this.addComboTrick('TURBO BOOST', 250);
+          break;
+        }
+      }
+    }
+
+    // Emit turbo sparks while boost aura is active
+    if (this.boostTimer > 0 && Math.random() < dt * 28) {
+      const back = this.getForwardDir().negate();
+      this.fx.emitSparks(this.position, back, 2);
+    }
+
+    // 2. Super-Bounce Striped Shop Awnings!
+    for (const bp of this.park.bouncePads) {
+      if (bp.cooldown > 0) continue;
+      if (
+        Math.abs(this.position.x - bp.pos.x) <= bp.halfW &&
+        Math.abs(this.position.z - bp.pos.z) <= bp.halfL &&
+        this.position.y >= bp.pos.y - 1.35 &&
+        this.position.y <= bp.topY + 0.55
+      ) {
+        bp.cooldown = 0.45;
+        bp.squash = 1.0;
+        this.activeRail = null;
+        this.position.y = bp.topY + 0.2;
+        this.velocity.y = bp.launchVy;
+        this.airBoostAvailable = true;
+        this.enterAir();
+        this.audio.playBounce();
+        this.cameraRig.addShake(0.22);
+        this.fx.emitShockRing(this.position, '#ffbe0b', 4.0);
+        this.fx.emitConfettiBurst(this.position, 16);
+        this.addComboTrick('AWNING BOUNCE', 400);
+        break;
+      }
+    }
+
+    // 3. Collectible Floating Flow Rings!
+    for (const ring of this.park.flowRings) {
+      if (ring.collected) continue;
+      const dist = this.position.distanceTo(ring.pos);
+      if (dist <= ring.radius + 0.65) {
+        ring.collected = true;
+        this.ringsCollected++;
+        this.boostTimer = Math.max(this.boostTimer, 0.75);
+        this.airBoostAvailable = true; // Refresh air-kick on every ring grab for endless sky chains!
+        this.audio.playRingCollect(this.ringsCollected);
+        this.fx.emitConfettiBurst(ring.pos, 26);
+        this.fx.emitShockRing(ring.pos, '#ffbe0b', 3.4);
+        this.addComboTrick('FLOW RING', 500);
+
+        // Celebrate full city sweep!
+        if (this.ringsCollected >= this.park.flowRings.length) {
+          this.score += 10000;
+          this.lastEvent = {
+            type: 'clear',
+            score: 10000,
+            multiplier: 1,
+            summary: 'ALL RINGS CLEARED! +10,000',
+            timestamp: performance.now(),
+          };
+          this.fx.emitConfettiBurst(this.position, 48);
+          this.ringsCollected = 0;
+          this.park.resetFlowRings();
+        }
+      }
+    }
+  }
+
   private updateGroundOrManual(dt: number, input: ControlInput): void {
-    this.coyoteTimer = 0.14;
+    this.coyoteTimer = 0.16;
+    this.airBoostAvailable = true;
 
     const fwd = this.getForwardDir();
-    let speed = this.getHorizontalSpeed();
-
-    // Determine whether skater is moving forward relative to board facing
+    const speed = this.getHorizontalSpeed();
     const signedSpeed = this.velocity.x * fwd.x + this.velocity.z * fwd.z;
     const isMoving = speed > 0.15;
 
-    // Turning / carving responsiveness (nimble at low speed, smooth arcs at high speed)
-    const turnSpeed = this.mode === 'manual' ? 1.85 : THREE.MathUtils.lerp(2.75, 1.75, Math.min(1, speed / MAX_SPEED));
+    const maxAllowedSpeed = this.boostTimer > 0 ? MAX_BOOST_SPEED : MAX_CRUISE_SPEED;
+
+    const turnSpeed =
+      this.mode === 'manual'
+        ? 2.0
+        : THREE.MathUtils.lerp(2.9, 1.85, Math.min(1, speed / MAX_CRUISE_SPEED));
     if (Math.abs(this.steerSmoothed) > 0.01) {
       this.headingYaw += this.steerSmoothed * turnSpeed * dt;
     }
@@ -209,70 +312,63 @@ export class SkaterController {
       this.fx.emitDustBurst(this.position, 2, 1.4);
     }
 
-    // Acceleration / Drag (rhythmic grounded push surge synced to skater's sneaker kick!)
+    // Acceleration / Drag (synced to grounded sneaker kick!)
     let forwardSpeed = Math.max(0, signedSpeed);
     if (input.forward && !input.brake) {
-      const accelBoost = forwardSpeed < 5.5 ? 1.4 : 1.0;
-      // Smooth baseline momentum + pronounced propulsion surge right during grounded concrete kick!
-      const strideMod = 0.42 + this.lastPushThrust * 1.18;
-      forwardSpeed = Math.min(MAX_SPEED, forwardSpeed + PUSH_ACCEL * accelBoost * strideMod * dt);
+      const accelBoost = forwardSpeed < 6.0 ? 1.45 : 1.0;
+      const strideMod = 0.45 + this.lastPushThrust * 1.15;
+      forwardSpeed = Math.min(maxAllowedSpeed, forwardSpeed + PUSH_ACCEL * accelBoost * strideMod * dt);
     } else if (input.brake) {
       forwardSpeed = Math.max(0, forwardSpeed - (BRAKE_DRAG + forwardSpeed * 0.55) * dt);
     } else {
-      forwardSpeed = Math.max(0, forwardSpeed - (GROUND_DRAG + forwardSpeed * 0.045) * dt);
+      const drag = this.boostTimer > 0 ? 0.12 : GROUND_DRAG;
+      forwardSpeed = Math.max(0, forwardSpeed - (drag + forwardSpeed * 0.038) * dt);
     }
 
-    // Re-project horizontal velocity cleanly along carved heading (tight grip with slight carve drift!)
     const targetVx = fwd.x * forwardSpeed;
     const targetVz = fwd.z * forwardSpeed;
-    const gripLerp = Math.min(1, dt * (powersliding ? 3.5 : 11.5));
+    const gripLerp = Math.min(1, dt * (powersliding ? 3.6 : 12.0));
     this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, targetVx, gripLerp);
     this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, targetVz, gripLerp);
 
-    // Ramp downhill gravity assist & pumping feel
     const surfaceBefore = this.park.sampleSurface(this.position.x, this.position.z, this.position.y);
     if (surfaceBefore.isRamp) {
-      this.velocity.x += surfaceBefore.normal.x * GRAVITY * 0.62 * dt;
-      this.velocity.z += surfaceBefore.normal.z * GRAVITY * 0.62 * dt;
+      this.velocity.x += surfaceBefore.normal.x * GRAVITY * 0.65 * dt;
+      this.velocity.z += surfaceBefore.normal.z * GRAVITY * 0.65 * dt;
     }
 
-    // Advance horizontal position
     const prevY = this.position.y;
     this.position.x += this.velocity.x * dt;
     this.position.z += this.velocity.z * dt;
 
-    // Boundary & planter wall bounce
     const hitWall = this.park.resolveBoundaries(this.position, this.velocity);
     if (hitWall && speed > 5) {
       this.cameraRig.addShake(0.12);
     }
 
-    // Query new surface height
     const surface = this.park.sampleSurface(this.position.x, this.position.z, this.position.y);
     const heightDiff = surface.height - prevY;
-
-    // Detect ramp launch or riding off an elevated ledge/stair lip!
     const slopeVy = heightDiff / Math.max(0.004, dt);
+
     const ridingOffDrop = prevY - surface.height > 0.36;
     const launchingOffRampLip =
-      surfaceBefore.isRamp && !surface.isRamp && speed > 6.5 && prevY > 0.6;
+      surfaceBefore.isRamp && !surface.isRamp && speed > 6.0 && prevY > 0.55;
 
     if (launchingOffRampLip) {
-      // Smoothly launch upward off quarter-pipe / kicker lip!
-      const rampSlopeY = Math.min(12.5, Math.max(4.5, speed * 0.62));
+      const rampSlopeY = Math.min(15.2, Math.max(5.5, speed * 0.72));
       this.velocity.y = rampSlopeY;
       this.enterAir();
-      this.addComboTrick('RAMP AIR', 200);
+      this.fx.emitShockRing(this.position, '#00d2df', 2.4);
+      this.addComboTrick('MEGA AIR', 250);
       return;
     }
 
     if (ridingOffDrop) {
-      this.velocity.y = Math.max(-1.0, Math.min(4.0, slopeVy * 0.35));
+      this.velocity.y = Math.max(-0.5, Math.min(4.5, slopeVy * 0.38));
       this.enterAir();
       return;
     }
 
-    // Stick cleanly to concrete / ramp contour
     this.position.y = surface.height;
     this.velocity.y = Math.max(0, slopeVy);
     this.surfaceNormal.copy(surface.normal);
@@ -282,20 +378,18 @@ export class SkaterController {
       if (this.mode !== 'manual') {
         this.mode = 'manual';
         this.balance = 0;
-        this.balanceVel = (Math.random() - 0.5) * 0.45;
+        this.balanceVel = (Math.random() - 0.5) * 0.4;
         this.manualActiveTime = 0;
         this.addComboTrick('MANUAL', 150);
       }
       this.manualActiveTime += dt;
-      this.comboScore += Math.round(180 * dt);
-      // Organic balance drift countered by left/right
-      this.balanceVel += (Math.sin(this.manualActiveTime * 3.1) * 0.9 + this.balance * 1.4) * dt;
-      this.balanceVel -= this.steerSmoothed * 3.8 * dt;
+      this.comboScore += Math.round(200 * dt);
+      this.balanceVel += (Math.sin(this.manualActiveTime * 2.9) * 0.8 + this.balance * 1.25) * dt;
+      this.balanceVel -= this.steerSmoothed * 4.0 * dt;
       this.balance += this.balanceVel * dt;
-      this.balanceVel *= 1 - dt * 2.2;
+      this.balanceVel *= 1 - dt * 2.4;
 
       if (Math.abs(this.balance) > 1.0) {
-        // Dropped out of manual cleanly (loses manual bonus or bails if huge combo)
         this.mode = 'ground';
         this.bankCombo();
       }
@@ -304,13 +398,13 @@ export class SkaterController {
       this.bankCombo();
     }
 
-    // Ollie Charge & Snap Release (or buffered instant jump)
+    // Ollie Charge & Snap Release
     if (input.jumpHeld) {
-      this.ollieCharge = Math.min(1, this.ollieCharge + dt * 2.8);
+      this.ollieCharge = Math.min(1, this.ollieCharge + dt * 3.1);
     }
 
     if (input.jumpJustReleased || (this.jumpBufferTimer > 0 && !input.jumpHeld)) {
-      const charge = Math.max(0.28, this.ollieCharge);
+      const charge = Math.max(0.32, this.ollieCharge);
       this.performOllie(charge, surface.isRamp);
       this.ollieCharge = 0;
       this.jumpBufferTimer = 0;
@@ -318,16 +412,16 @@ export class SkaterController {
   }
 
   private performOllie(charge: number, onRamp: boolean): void {
-    const basePop = THREE.MathUtils.lerp(7.9, 10.6, charge);
-    const rampBonus = onRamp ? Math.min(3.5, this.getHorizontalSpeed() * 0.22) : 0;
+    const basePop = THREE.MathUtils.lerp(8.6, 11.4, charge);
+    const rampBonus = onRamp ? Math.min(4.2, this.getHorizontalSpeed() * 0.25) : 0;
 
-    this.velocity.y = Math.max(this.velocity.y * 0.35, 0) + basePop + rampBonus;
-    this.position.y += 0.08;
+    this.velocity.y = Math.max(this.velocity.y * 0.4, 0) + basePop + rampBonus;
+    this.position.y += 0.09;
     this.enterAir();
 
-    this.audio.playOlliePop(0.8 + charge * 0.45);
+    this.audio.playOlliePop(0.85 + charge * 0.45);
     this.fx.emitDustBurst(this.position, 7, 1.8);
-    this.board.trickPivot.rotation.x = 0.42; // Snappy tail-down pop kick!
+    this.board.trickPivot.rotation.x = 0.45;
 
     if (this.comboMultiplier === 0) {
       this.currentTrickLabel = 'OLLIE';
@@ -342,7 +436,6 @@ export class SkaterController {
     this.trickTimer = 0;
     this.trickCompleted = true;
     this.grabActive = false;
-    this.grabTime = 0;
     this.surfaceNormal.set(0, 1, 0);
   }
 
@@ -350,47 +443,58 @@ export class SkaterController {
     this.airTime += dt;
     this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
 
-    // Coyote-time ollie if player rolled off an edge and pressed Space immediately
-    if (this.coyoteTimer > 0 && (input.jumpJustPressed || input.jumpJustReleased)) {
-      this.performOllie(0.65, false);
-      this.coyoteTimer = 0;
-      return;
+    // Coyote-time ollie OR joyful mid-air Double-Jump ("AIR KICK")!
+    if (input.jumpJustPressed) {
+      if (this.coyoteTimer > 0) {
+        this.performOllie(0.65, false);
+        this.coyoteTimer = 0;
+        return;
+      } else if (this.airBoostAvailable && this.airTime > 0.14) {
+        this.airBoostAvailable = false;
+        this.velocity.y = Math.max(this.velocity.y * 0.35, 0) + 9.4;
+        const fwd = this.getForwardDir();
+        this.velocity.x += fwd.x * 2.2;
+        this.velocity.z += fwd.z * 2.2;
+        this.audio.playAirKick();
+        this.fx.emitShockRing(this.position, '#00d2df', 2.8);
+        this.addComboTrick('AIR KICK', 200);
+      }
     }
 
-    // Apply gravity & air drift
-    this.velocity.y -= GRAVITY * dt;
-    this.position.addScaledVector(this.velocity, dt);
-    this.park.resolveBoundaries(this.position, this.velocity);
+    // Subtle arcade apex hang-time! (Slightly floatier near top of jump arc for effortless tricks)
+    const gravScale = Math.abs(this.velocity.y) < 3.4 ? 0.66 : 1.0;
+    this.velocity.y -= GRAVITY * gravScale * dt;
 
-    // Mid-air body spin (FS / BS 180 / 360 / 540!)
+    // Gentle arcade air steering assist so aiming for rooftops & skyline rails feels awesome!
     if (Math.abs(this.steerSmoothed) > 0.08) {
-      const spinDelta = this.steerSmoothed * 4.35 * dt;
+      const spinDelta = this.steerSmoothed * 4.55 * dt;
       this.headingYaw += spinDelta;
       this.airSpinAccum += spinDelta;
     }
 
-    // Trigger flip tricks while airborne (if previous flip is done)
+    this.position.addScaledVector(this.velocity, dt);
+    this.park.resolveBoundaries(this.position, this.velocity);
+
+    // Flip tricks & grabs
     if (this.trickCompleted) {
       if (input.trickTreflip) {
-        this.startAirTrick('treflip', 0.46, '360 TREFLIP', 550);
+        this.startAirTrick('treflip', 0.44, '360 TREFLIP', 550);
       } else if (input.trickKickflip) {
-        this.startAirTrick('kickflip', 0.4, 'KICKFLIP', 350);
+        this.startAirTrick('kickflip', 0.38, 'KICKFLIP', 350);
       } else if (input.trickShuvit) {
-        this.startAirTrick('shuvit', 0.38, 'POP SHUVIT', 300);
-      } else if (input.grabOrManualHeld && this.airTime > 0.1) {
+        this.startAirTrick('shuvit', 0.36, 'POP SHUVIT', 300);
+      } else if (input.grabOrManualHeld && this.airTime > 0.09) {
         if (!this.grabActive) {
           this.grabActive = true;
           this.trickKind = 'grab';
           this.addComboTrick('INDY GRAB', 250);
         }
-        this.grabTime += dt;
-        this.comboScore += Math.round(420 * dt);
+        this.comboScore += Math.round(460 * dt);
       } else if (this.grabActive) {
         this.grabActive = false;
         this.trickKind = 'none';
       }
     } else {
-      // Advance active flip animation
       this.trickTimer += dt;
       const p = Math.min(1, this.trickTimer / this.trickDuration);
       this.applyFlipRotation(this.trickKind, p);
@@ -401,16 +505,16 @@ export class SkaterController {
       }
     }
 
-    // Check magnetic rail / ledge grind snap!
+    // Generous magnetic rail / skyline rail snap!
     const grindHit = this.park.findGrindCandidate(this.position, this.velocity.y, this.lastRailId);
     if (grindHit) {
       this.enterGrind(grindHit.rail, grindHit.point, grindHit.t);
       return;
     }
 
-    // Check ground / ramp touchdown
+    // Ground / Rooftop / Ramp touchdown
     const surface = this.park.sampleSurface(this.position.x, this.position.z, this.position.y);
-    if (this.position.y <= surface.height && this.velocity.y <= 0.5) {
+    if (this.position.y <= surface.height && this.velocity.y <= 0.6) {
       this.handleLanding(surface.height, surface.normal, input.grabOrManualHeld);
     }
   }
@@ -426,7 +530,6 @@ export class SkaterController {
   }
 
   private applyFlipRotation(kind: TrickKind, p: number): void {
-    // Smooth ease-out-back feel so board catches cleanly beneath the skater's feet!
     const ease = 1 - Math.pow(1 - p, 2.2);
     const popArc = Math.sin(p * Math.PI) * 0.34;
     if (kind === 'kickflip') {
@@ -444,20 +547,20 @@ export class SkaterController {
     this.activeRail = rail;
     this.railT = t;
     this.mode = 'grind';
+    this.airBoostAvailable = true;
     this.trickKind = 'none';
     this.trickCompleted = true;
     this.grabActive = false;
     this.board.trickPivot.rotation.set(0, 0, 0);
 
-    // Award any spin completed before locking onto the rail!
     this.awardAirSpinBonus();
 
-    // Determine slide travel direction along rail
     const dot = this.velocity.x * rail.dir.x + this.velocity.z * rail.dir.z;
     this.railDirSign = dot >= 0 ? 1 : -1;
-    this.railSpeed = Math.max(7.2, Math.min(MAX_SPEED * 1.08, Math.abs(dot) + 2.4));
+    // Arcade rail speed guarantee (never stalls on long skyline rails!)
+    const minRailSpd = rail.kind === 'skyrail' ? 13.8 : 9.2;
+    this.railSpeed = Math.max(minRailSpd, Math.min(MAX_BOOST_SPEED, Math.abs(dot) + 3.2));
 
-    // Determine Boardslide vs 50-50 Grind from approach angle!
     const fwd = this.getForwardDir();
     const alignDot = Math.abs(fwd.x * rail.dir.x + fwd.z * rail.dir.z);
     this.railIsBoardslide = alignDot < 0.72;
@@ -468,24 +571,31 @@ export class SkaterController {
 
     this.position.copy(point);
     this.position.y += rail.radius + 0.02;
-    this.velocity.set(travelDirX * this.railSpeed, rail.dir.y * this.railDirSign * this.railSpeed, travelDirZ * this.railSpeed);
+    this.velocity.set(
+      travelDirX * this.railSpeed,
+      rail.dir.y * this.railDirSign * this.railSpeed,
+      travelDirZ * this.railSpeed
+    );
 
     this.balance = 0;
-    this.balanceVel = (Math.random() - 0.5) * 0.55;
+    this.balanceVel = (Math.random() - 0.5) * 0.45;
 
     this.audio.playRailClank();
     this.cameraRig.addShake(0.18);
-    this.fx.emitSparks(this.position, new THREE.Vector3(-travelDirX, 0, -travelDirZ), 12);
+    this.fx.emitSparks(this.position, new THREE.Vector3(-travelDirX, 0, -travelDirZ), 14);
+    this.fx.emitShockRing(this.position, '#00d2df', 2.0);
 
     const grindLabel =
-      rail.kind === 'ledge'
-        ? this.railIsBoardslide
-          ? 'NOSE SLIDE'
-          : '50-50 LEDGE'
-        : this.railIsBoardslide
-          ? 'BOARDSLIDE'
-          : '50-50 GRIND';
-    this.addComboTrick(grindLabel, 350);
+      rail.kind === 'skyrail'
+        ? 'SKYLINE GRIND'
+        : rail.kind === 'ledge'
+          ? this.railIsBoardslide
+            ? 'NOSE SLIDE'
+            : '50-50 LEDGE'
+          : this.railIsBoardslide
+            ? 'BOARDSLIDE'
+            : '50-50 GRIND';
+    this.addComboTrick(grindLabel, rail.kind === 'skyrail' ? 550 : 350);
   }
 
   private updateGrind(dt: number, input: ControlInput): void {
@@ -495,30 +605,26 @@ export class SkaterController {
       return;
     }
 
-    // Slight acceleration downhill on sloped handrails, gentle glide on flatbars
     const slopeAssist = -rail.dir.y * this.railDirSign * GRAVITY * 0.45;
-    this.railSpeed = Math.max(5.5, Math.min(MAX_SPEED * 1.15, this.railSpeed + slopeAssist * dt));
-
+    const minSpd = rail.kind === 'skyrail' ? 12.5 : 7.5;
+    this.railSpeed = Math.max(minSpd, Math.min(MAX_BOOST_SPEED, this.railSpeed + slopeAssist * dt));
     this.railT += (this.railDirSign * this.railSpeed * dt) / Math.max(0.1, rail.length);
 
-    // Emit continuous shower of hot sparks off the steel trucks!
     this.sparkTimer += dt;
-    if (this.sparkTimer > 0.032) {
+    if (this.sparkTimer > 0.028) {
       this.sparkTimer = 0;
       const back = rail.dir.clone().multiplyScalar(-this.railDirSign);
       this.fx.emitSparks(this.position, back, 3);
     }
 
-    // Accumulate grind points continuously
-    this.comboScore += Math.round(340 * dt);
+    this.comboScore += Math.round((rail.kind === 'skyrail' ? 480 : 360) * dt);
 
-    // Balance physics (player counters sway with Left/Right)
-    this.balanceVel += (Math.sin(this.railT * 12) * 1.15 + this.balance * 1.3) * dt;
-    this.balanceVel -= this.steerSmoothed * 4.4 * dt;
+    // Forgiving yet playful balance sway
+    this.balanceVel += (Math.sin(this.railT * 10) * 0.95 + this.balance * 1.1) * dt;
+    this.balanceVel -= this.steerSmoothed * 4.5 * dt;
     this.balance += this.balanceVel * dt;
-    this.balanceVel *= 1 - dt * 2.4;
+    this.balanceVel *= 1 - dt * 2.6;
 
-    // Position locked cleanly along rail vector
     const clampedT = Math.max(0, Math.min(1, this.railT));
     this.position.lerpVectors(rail.start, rail.end, clampedT);
     this.position.y += rail.radius + 0.02;
@@ -529,21 +635,20 @@ export class SkaterController {
     this.velocity.set(tx * this.railSpeed, ty * this.railSpeed, tz * this.railSpeed);
     this.surfaceNormal.set(0, 1, 0);
 
-    // Jump off rail cleanly into a trick!
+    // Jump off rail cleanly into another trick!
     if (input.jumpJustPressed || input.jumpJustReleased) {
       this.lastRailId = rail.id;
-      this.railCooldown = 0.28;
+      this.railCooldown = 0.26;
       this.activeRail = null;
-      this.velocity.y = 8.8;
+      this.velocity.y = 9.4;
       this.position.y += 0.14;
       this.enterAir();
       this.audio.playOlliePop(1.0);
-      this.fx.emitSparks(this.position, new THREE.Vector3(-tx, 0, -tz), 10);
+      this.fx.emitSparks(this.position, new THREE.Vector3(-tx, 0, -tz), 12);
       return;
     }
 
-    // Lost balance off rail -> small hop bail out
-    if (Math.abs(this.balance) > 1.05) {
+    if (Math.abs(this.balance) > 1.08) {
       this.lastRailId = rail.id;
       this.railCooldown = 0.35;
       this.activeRail = null;
@@ -551,12 +656,11 @@ export class SkaterController {
       return;
     }
 
-    // Reached end of rail -> clean smooth exit into air!
     if (this.railT < 0 || this.railT > 1) {
       this.lastRailId = rail.id;
       this.railCooldown = 0.25;
       this.activeRail = null;
-      this.velocity.y = Math.max(1.8, this.velocity.y + 1.4);
+      this.velocity.y = Math.max(2.4, this.velocity.y + 2.2);
       this.enterAir();
     }
   }
@@ -567,7 +671,7 @@ export class SkaterController {
     if (spinSteps >= 1) {
       const deg = spinSteps * 180;
       const prefix = this.airSpinAccum > 0 ? 'FS' : 'BS';
-      this.addComboTrick(`${prefix} ${deg}`, spinSteps * 220);
+      this.addComboTrick(`${prefix} ${deg}`, spinSteps * 250);
     }
     this.airSpinAccum = 0;
   }
@@ -581,43 +685,40 @@ export class SkaterController {
     this.position.y = groundY;
     this.velocity.y = 0;
     this.surfaceNormal.copy(groundNormal);
+    this.airBoostAvailable = true;
 
-    // Bail only if player slammed mid-flip (clearly didn't finish the flip!)
-    const midFlipCrash = !this.trickCompleted && this.trickTimer / this.trickDuration < 0.76;
+    // Forgiving arcade catch window (only bail if slammed right in the middle of a flip)
+    const midFlipCrash = !this.trickCompleted && this.trickTimer / this.trickDuration < 0.68;
     if (midFlipCrash) {
       this.triggerBail();
       return;
     }
 
-    // Clean catch!
     this.trickCompleted = true;
     this.trickKind = 'none';
     this.grabActive = false;
     this.board.trickPivot.rotation.set(0, 0, 0);
 
-    // Award spin bonus
     this.awardAirSpinBonus();
 
-    // Smoothly align travel velocity with facing direction on clean landing
     const horizSpeed = this.getHorizontalSpeed();
     if (horizSpeed > 1.2) {
       const fwd = this.getForwardDir();
-      this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, fwd.x * horizSpeed, 0.72);
-      this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, fwd.z * horizSpeed, 0.72);
+      this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, fwd.x * horizSpeed, 0.78);
+      this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, fwd.z * horizSpeed, 0.78);
     }
 
-    this.landCompress = Math.min(1, 0.45 + impactSpeed * 0.055);
+    this.landCompress = Math.min(1, 0.42 + impactSpeed * 0.05);
     this.audio.playLandThud(impactSpeed);
-    this.fx.emitDustBurst(this.position, Math.min(14, Math.floor(5 + impactSpeed * 0.7)), 2.2);
-    if (impactSpeed > 7.5) {
-      this.cameraRig.addShake(Math.min(0.24, impactSpeed * 0.016));
+    this.fx.emitDustBurst(this.position, Math.min(14, Math.floor(5 + impactSpeed * 0.65)), 2.0);
+    if (impactSpeed > 8.0) {
+      this.cameraRig.addShake(Math.min(0.24, impactSpeed * 0.015));
     }
 
-    // Chain directly into a Manual if Shift is held on touchdown!
     if (holdManual && horizSpeed > 2.0 && this.comboMultiplier > 0) {
       this.mode = 'manual';
       this.balance = 0;
-      this.balanceVel = (Math.random() - 0.5) * 0.35;
+      this.balanceVel = (Math.random() - 0.5) * 0.3;
       this.manualActiveTime = 0;
       this.addComboTrick('MANUAL', 150);
     } else {
@@ -651,6 +752,10 @@ export class SkaterController {
       this.bestCombo = total;
     }
 
+    if (this.comboMultiplier >= 3) {
+      this.fx.emitConfettiBurst(this.position, 22);
+    }
+
     this.lastEvent = {
       type: 'bank',
       score: total,
@@ -668,7 +773,7 @@ export class SkaterController {
 
   private triggerBail(): void {
     this.mode = 'bail';
-    this.bailTimer = 0.78;
+    this.bailTimer = 0.68;
     this.trickKind = 'none';
     this.trickCompleted = true;
     this.grabActive = false;
@@ -690,8 +795,8 @@ export class SkaterController {
     this.currentTrickLabel = 'BAILED!';
     this.velocity.multiplyScalar(0.35);
     this.audio.playBail();
-    this.cameraRig.addShake(0.34);
-    this.fx.emitDustBurst(this.position, 14, 2.8);
+    this.cameraRig.addShake(0.3);
+    this.fx.emitDustBurst(this.position, 12, 2.5);
   }
 
   private updateBail(dt: number): void {
@@ -710,7 +815,6 @@ export class SkaterController {
   }
 
   private syncTransforms(dt: number, time: number, pushing: boolean): void {
-    // Smoothly align board + skater base with ramp / concrete normal
     this.smoothNormal.lerp(this.surfaceNormal, Math.min(1, dt * 12)).normalize();
     this.alignQuat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), this.smoothNormal);
     this.yawQuat.setFromAxisAngle(
@@ -721,7 +825,6 @@ export class SkaterController {
     this.root.position.copy(this.position);
     this.root.quaternion.multiplyQuaternions(this.alignQuat, this.yawQuat);
 
-    // Visual deck pitch/yaw overrides (manual nose-up, boardslide 90° twist, subtle carve tilt)
     if (this.mode === 'manual') {
       this.manualPitch = THREE.MathUtils.lerp(this.manualPitch, 0.28 + this.balance * 0.08, Math.min(1, dt * 12));
       this.board.trickPivot.rotation.set(this.manualPitch, 0, -this.steerSmoothed * 0.12);
@@ -754,7 +857,6 @@ export class SkaterController {
     const powersliding = this.mode === 'ground' && Math.abs(this.powerslideAngle) > 0.25;
     this.board.updateVisuals(dt, groundRollSpeed, this.steerSmoothed);
 
-    // Update articulated 2-bone IK skater rig & receive grounded foot contact feedback
     const feedback = this.skater.update({
       time,
       delta: dt,
@@ -778,13 +880,13 @@ export class SkaterController {
     if (feedback.pushFootPlanted) {
       this.audio.playPushStep(0.65 + Math.min(0.35, groundRollSpeed * 0.025));
       const worldFoot = feedback.pushFootLocalPos.clone().applyQuaternion(this.root.quaternion).add(this.root.position);
-      this.fx.emitDustBurst(worldFoot, 4, 0.9);
+      this.fx.emitDustBurst(worldFoot, 4, 0.85);
     } else if (feedback.pushFootGrounded) {
       this.pushDustTimer += dt;
       if (this.pushDustTimer > 0.095) {
         this.pushDustTimer = 0;
         const worldFoot = feedback.pushFootLocalPos.clone().applyQuaternion(this.root.quaternion).add(this.root.position);
-        this.fx.emitDustBurst(worldFoot, 2, 0.7);
+        this.fx.emitDustBurst(worldFoot, 2, 0.65);
       }
     }
   }

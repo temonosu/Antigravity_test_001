@@ -24,10 +24,10 @@
       <!-- Title / Drop-In Overlay (disappears on Drop In) -->
       <section id="title-overlay" class="title-overlay" aria-label="Start screen">
         <div class="title-card">
-          <div class="title-kicker">SOLAR PLAZA // FREE SKATE</div>
+          <div class="title-kicker">SOLAR DISTRICT // ARCADE FREE SKATE</div>
           <h1 class="title-heading">KICKFLOW <span class="title-accent">01</span></h1>
           <p class="title-desc">
-            ゴールデンアワーのコンクリートパークで、オーリー・フリップ・レールグラインド・マニュアルを繋ぐ 3D スケートボード。
+            カラフルな街を駆け抜けよう！加速パッドで爆走し、ショップの跳ねるオーニングから屋上へ飛び乗り、空中のスカイラインレール＆フローリングを繋ぐ 3D スケートボード。
           </p>
 
           <button id="btn-drop-in" class="btn-primary" type="button">
@@ -40,16 +40,16 @@
               <span class="ctrl-lbl">プッシュ・カーブ・ブレーキ</span>
             </div>
             <div class="ctrl-item">
-              <span class="ctrl-key">SPACE (長押し→離す)</span>
-              <span class="ctrl-lbl">オーリー / レール離脱</span>
+              <span class="ctrl-key">SPACE (空中でもう1回で2段ジャンプ!)</span>
+              <span class="ctrl-lbl">オーリー / エアーキック / レール離脱</span>
             </div>
             <div class="ctrl-item">
               <span class="ctrl-key">J / K / L (Z/X/C)</span>
               <span class="ctrl-lbl">キックフリップ / ショービット / トレフリップ</span>
             </div>
             <div class="ctrl-item">
-              <span class="ctrl-key">SHIFT / I</span>
-              <span class="ctrl-lbl">空中グラブ / 着地マニュアル</span>
+              <span class="ctrl-key">オーニング「BOING」＆ 加速パッド</span>
+              <span class="ctrl-lbl">乗るだけで屋上へ大ジャンプ＆ターボ加速！</span>
             </div>
           </div>
         </div>
@@ -58,11 +58,16 @@
       <!-- In-Game Minimal HUD -->
       <div id="hud" class="hud is-standby">
         <header class="hud-top">
-          <!-- Score & Speed Telemetry -->
+          <!-- Score, Rings & Speed Telemetry -->
           <div class="score-panel">
             <div class="stat-block">
               <span class="stat-label">SCORE</span>
               <span id="score-val" class="stat-value">0</span>
+            </div>
+            <span class="sep-v" aria-hidden="true"></span>
+            <div class="stat-block">
+              <span class="stat-label">FLOW RINGS</span>
+              <span id="rings-val" class="stat-value stat-gold">0 / 16</span>
             </div>
             <span class="sep-v" aria-hidden="true"></span>
             <div class="stat-block">
@@ -127,12 +132,11 @@
         <!-- Compact Controls Guide Card (bottom-right) -->
         <aside id="guide-card" class="guide-card" aria-label="Trick controls">
           <div class="guide-row"><span>PUSH / CARVE</span><kbd>W A S D</kbd></div>
-          <div class="guide-row"><span>OLLIE (HOLD→REL)</span><kbd>SPACE</kbd></div>
-          <div class="guide-row"><span>KICKFLIP</span><kbd>J / Z</kbd></div>
-          <div class="guide-row"><span>POP SHUVIT</span><kbd>K / X</kbd></div>
-          <div class="guide-row"><span>360 TREFLIP</span><kbd>L / C</kbd></div>
+          <div class="guide-row"><span>OLLIE / AIR KICK</span><kbd>SPACE ×2</kbd></div>
+          <div class="guide-row"><span>FLIP / SHUV / TRE</span><kbd>J / K / L</kbd></div>
           <div class="guide-row"><span>GRAB / MANUAL</span><kbd>SHIFT</kbd></div>
-          <div class="guide-row"><span>RAIL GRIND</span><kbd>JUMP ON RAIL</kbd></div>
+          <div class="guide-row"><span>SKYLINE GRIND</span><kbd>CYAN RAILS</kbd></div>
+          <div class="guide-row"><span>ROOF LAUNCH</span><kbd>BOING AWNING</kbd></div>
           <div class="guide-row"><span>CAMERA ANGLE</span><kbd>V</kbd></div>
         </aside>
 

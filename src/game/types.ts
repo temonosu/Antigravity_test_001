@@ -16,7 +16,7 @@ export interface SurfaceSample {
   height: number;
   normal: THREE.Vector3;
   isRamp: boolean;
-  surfaceType: 'concrete' | 'wood' | 'metal';
+  surfaceType: 'concrete' | 'wood' | 'metal' | 'roof';
 }
 
 export interface RailSegment {
@@ -24,7 +24,7 @@ export interface RailSegment {
   start: THREE.Vector3;
   end: THREE.Vector3;
   radius: number;
-  kind: 'rail' | 'ledge';
+  kind: 'rail' | 'ledge' | 'skyrail';
   length: number;
   dir: THREE.Vector3;
 }
@@ -38,8 +38,38 @@ export interface SolidBox {
   bottomY: number;
 }
 
+export interface BoostPad {
+  id: string;
+  pos: THREE.Vector3;
+  dir: THREE.Vector3;
+  halfW: number;
+  halfL: number;
+  cooldown: number;
+}
+
+export interface BouncePad {
+  id: string;
+  pos: THREE.Vector3;
+  halfW: number;
+  halfL: number;
+  topY: number;
+  launchVy: number;
+  mesh: THREE.Object3D;
+  squash: number;
+  cooldown: number;
+}
+
+export interface FlowRing {
+  id: string;
+  pos: THREE.Vector3;
+  radius: number;
+  collected: boolean;
+  mesh: THREE.Object3D;
+  phase: number;
+}
+
 export interface ComboEvent {
-  type: 'bank' | 'bail';
+  type: 'bank' | 'bail' | 'clear';
   score: number;
   multiplier: number;
   summary: string;
@@ -57,8 +87,11 @@ export interface GameTelemetry {
   comboMultiplier: number;
   comboTricks: string[];
   currentTrickLabel: string;
-  balance: number; // -1..1 for grind / manual balance
+  balance: number; // -1..1
   showBalance: boolean;
+  ringsCollected: number;
+  totalRings: number;
+  boosting: boolean;
   cameraMode: CameraMode;
   muted: boolean;
   fps: number;

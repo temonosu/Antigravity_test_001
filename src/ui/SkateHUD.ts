@@ -7,6 +7,7 @@ export class SkateHUD {
   private readonly titleOverlay: HTMLElement;
   private readonly hudEl: HTMLElement;
   private readonly scoreVal: HTMLElement;
+  private readonly ringsVal: HTMLElement;
   private readonly bestVal: HTMLElement;
   private readonly speedVal: HTMLElement;
   private readonly camLabel: HTMLElement;
@@ -34,6 +35,7 @@ export class SkateHUD {
     this.titleOverlay = document.getElementById('title-overlay')!;
     this.hudEl = document.getElementById('hud')!;
     this.scoreVal = document.getElementById('score-val')!;
+    this.ringsVal = document.getElementById('rings-val')!;
     this.bestVal = document.getElementById('best-val')!;
     this.speedVal = document.getElementById('speed-val')!;
     this.camLabel = document.getElementById('cam-label')!;
@@ -132,8 +134,10 @@ export class SkateHUD {
     if (!t.started) return;
 
     this.scoreVal.textContent = t.score.toLocaleString();
+    this.ringsVal.textContent = `${t.ringsCollected} / ${t.totalRings}`;
     this.bestVal.textContent = t.bestCombo.toLocaleString();
     this.speedVal.innerHTML = `${t.speedKmh} <small>KM/H</small>`;
+    this.speedVal.classList.toggle('is-boosting', t.boosting);
     this.camLabel.textContent = t.cameraMode.toUpperCase();
     this.btnMute.textContent = t.muted ? 'SFX OFF' : 'SFX ON';
 
@@ -160,12 +164,15 @@ export class SkateHUD {
       this.comboMult.textContent = `×${t.comboMultiplier}`;
     }
 
-    // Score bank / Bail banner notification
+    // Score bank / Bail / City Clear banner notification
     if (t.lastEvent && t.lastEvent.timestamp !== this.lastEventTimestamp) {
       this.lastEventTimestamp = t.lastEvent.timestamp;
       this.eventBanner.classList.remove('is-bank', 'is-bail');
 
-      if (t.lastEvent.type === 'bank') {
+      if (t.lastEvent.type === 'clear') {
+        this.eventBanner.textContent = t.lastEvent.summary;
+        this.eventBanner.classList.add('is-bank');
+      } else if (t.lastEvent.type === 'bank') {
         this.eventBanner.textContent = `+${t.lastEvent.score.toLocaleString()} · ${t.lastEvent.summary}`;
         this.eventBanner.classList.add('is-bank');
       } else {
@@ -176,7 +183,7 @@ export class SkateHUD {
       if (this.eventHideTimer !== null) clearTimeout(this.eventHideTimer);
       this.eventHideTimer = window.setTimeout(() => {
         this.eventBanner.classList.remove('is-bank', 'is-bail');
-      }, 1750);
+      }, 1900);
     }
   }
 }

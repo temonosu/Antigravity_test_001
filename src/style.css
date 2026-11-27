@@ -240,6 +240,14 @@ body,
   font-size: 0.96rem;
 }
 
+.stat-gold {
+  color: #ffbe0b;
+}
+
+.stat-value.is-boosting {
+  color: var(--orange);
+}
+
 .stat-mono small {
   font-size: 0.62rem;
   font-weight: 500;

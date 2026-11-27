@@ -56,7 +56,7 @@ export class SkateGame {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2('#e8bfa1', 0.0046);
+    this.scene.fog = new THREE.FogExp2('#ffd7b3', 0.0034);
 
     this.setupLighting();
 
@@ -80,28 +80,28 @@ export class SkateGame {
   }
 
   private setupLighting(): void {
-    // Golden-hour California/Tokyo warm sky + cool concrete bounce hemisphere light
-    const hemi = new THREE.HemisphereLight('#ffe5c4', '#4d5d73', 0.85);
+    // Bright sunlit coastal sky + warm street bounce light for vibrant pop-art colors
+    const hemi = new THREE.HemisphereLight('#d9f2ff', '#ffcaa6', 1.08);
     this.scene.add(hemi);
 
-    // Warm low-angle golden sunlight casting crisp soft shadows across the skatepark
-    const sun = new THREE.DirectionalLight('#ffd4a3', 2.45);
-    sun.position.set(-48, 36, -54);
+    // Crisp warm sun casting vivid shadows across buildings, rooftops, and crosswalks
+    const sun = new THREE.DirectionalLight('#fff2d6', 2.25);
+    sun.position.set(-54, 48, -58);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 10;
-    sun.shadow.camera.far = 160;
-    sun.shadow.camera.left = -52;
-    sun.shadow.camera.right = 52;
-    sun.shadow.camera.top = 52;
-    sun.shadow.camera.bottom = -52;
+    sun.shadow.camera.far = 190;
+    sun.shadow.camera.left = -62;
+    sun.shadow.camera.right = 62;
+    sun.shadow.camera.top = 62;
+    sun.shadow.camera.bottom = -62;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.03;
     this.scene.add(sun);
 
-    // Cool sky rim fill light from opposite side so skater silhouette pops crisply
-    const rim = new THREE.DirectionalLight('#8ab8e6', 0.65);
-    rim.position.set(35, 18, 42);
+    // Cool turquoise coastal rim fill light
+    const rim = new THREE.DirectionalLight('#7ce7ff', 0.58);
+    rim.position.set(42, 24, 48);
     this.scene.add(rim);
   }
 
@@ -181,13 +181,13 @@ export class SkateGame {
           this.keys.has('KeyI'),
       };
 
-      // Reset one-frame edge triggers
       this.jumpJustPressed = false;
       this.jumpJustReleased = false;
       this.trickKickflip = false;
       this.trickShuvit = false;
       this.trickTreflip = false;
 
+      this.park.updateProps(delta, this.elapsed);
       this.skater.update(delta, this.elapsed, input, this.started);
       this.fx.update(delta);
 
@@ -217,6 +217,9 @@ export class SkateGame {
         currentTrickLabel: this.skater.currentTrickLabel,
         balance: this.skater.balance,
         showBalance: this.skater.mode === 'grind' || this.skater.mode === 'manual',
+        ringsCollected: this.skater.ringsCollected,
+        totalRings: this.park.flowRings.length,
+        boosting: this.skater.boostTimer > 0,
         cameraMode: this.cameraRig.getMode(),
         muted: this.audio.isMuted(),
         fps: this.fps,
