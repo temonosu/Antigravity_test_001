@@ -1,16 +1,16 @@
 import './style.css';
-import { HUD } from './ui/HUD';
-import { VJEngine } from './visuals/VJEngine';
+import { SkateGame } from './game/SkateGame';
+import { SkateHUD } from './ui/SkateHUD';
 
-const canvasRoot = document.getElementById('canvas-root');
-if (!canvasRoot) {
-  throw new Error('Missing #canvas-root container');
+const root = document.getElementById('canvas-root');
+if (!root) {
+  throw new Error('Missing #canvas-root element');
 }
 
-let hud: HUD | null = null;
-const engine = new VJEngine(canvasRoot, (telemetry) => {
-  hud?.updateTelemetry(telemetry);
+let hud: SkateHUD | null = null;
+const game = new SkateGame(root, (telemetry) => {
+  hud?.update(telemetry);
 });
 
-hud = new HUD(engine);
-engine.start();
+hud = new SkateHUD(game);
+game.start();
