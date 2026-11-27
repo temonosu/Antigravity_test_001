@@ -40,7 +40,9 @@ npm install
 npm run dev
 ```
 
-### Cloudflare Pages / Workers Static Assets Settings
+### Cloudflare Workers (Workers Builds + Static Assets)
 
-- **Build command**: `npm run build`
-- **Build output directory**: `dist`
+- Config: `wrangler.jsonc` (`name: "antigravity-test-001"`, `assets.directory: "./dist"`, `build.command: "npm run build"`)
+- **Build command**: `npm run build` (or empty, since `wrangler.jsonc` also runs it)
+- **Deploy command**: `npx wrangler deploy`
+
