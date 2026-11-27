@@ -86,9 +86,11 @@ export class SkaterController {
   private lastRailId: string | null = null;
   private sparkTimer = 0;
 
-  // Manual state
+  // Manual & push biomechanics state
   private manualActiveTime = 0;
   private manualPitch = 0;
+  private lastPushThrust = 0;
+  private pushDustTimer = 0;
 
   private readonly park: SkatePark;
   private readonly audio: SkateAudio;
@@ -207,11 +209,13 @@ export class SkaterController {
       this.fx.emitDustBurst(this.position, 2, 1.4);
     }
 
-    // Acceleration / Drag
+    // Acceleration / Drag (rhythmic grounded push surge synced to skater's sneaker kick!)
     let forwardSpeed = Math.max(0, signedSpeed);
     if (input.forward && !input.brake) {
-      const accelBoost = forwardSpeed < 6 ? 1.35 : 1.0;
-      forwardSpeed = Math.min(MAX_SPEED, forwardSpeed + PUSH_ACCEL * accelBoost * dt);
+      const accelBoost = forwardSpeed < 5.5 ? 1.4 : 1.0;
+      // Smooth baseline momentum + pronounced propulsion surge right during grounded concrete kick!
+      const strideMod = 0.42 + this.lastPushThrust * 1.18;
+      forwardSpeed = Math.min(MAX_SPEED, forwardSpeed + PUSH_ACCEL * accelBoost * strideMod * dt);
     } else if (input.brake) {
       forwardSpeed = Math.max(0, forwardSpeed - (BRAKE_DRAG + forwardSpeed * 0.55) * dt);
     } else {
@@ -747,22 +751,41 @@ export class SkaterController {
     }
 
     const groundRollSpeed = this.mode === 'ground' || this.mode === 'manual' ? this.getHorizontalSpeed() : 0;
+    const powersliding = this.mode === 'ground' && Math.abs(this.powerslideAngle) > 0.25;
     this.board.updateVisuals(dt, groundRollSpeed, this.steerSmoothed);
 
-    // Update articulated skater rig animations
-    this.skater.update({
+    // Update articulated 2-bone IK skater rig & receive grounded foot contact feedback
+    const feedback = this.skater.update({
       time,
       delta: dt,
       mode: this.mode,
       speed: this.getHorizontalSpeed(),
       pushing,
+      powersliding,
       steer: this.steerSmoothed,
       ollieCharge: this.ollieCharge,
       landCompress: this.landCompress,
       trickKind: this.trickKind,
       trickProgress: this.trickCompleted ? 0 : Math.min(1, this.trickTimer / this.trickDuration),
       balance: this.balance,
+      manualPitch: this.manualPitch,
+      boardslide: this.railIsBoardslide,
       bailTimer: this.bailTimer,
     });
+
+    this.lastPushThrust = feedback.pushThrust;
+
+    if (feedback.pushFootPlanted) {
+      this.audio.playPushStep(0.65 + Math.min(0.35, groundRollSpeed * 0.025));
+      const worldFoot = feedback.pushFootLocalPos.clone().applyQuaternion(this.root.quaternion).add(this.root.position);
+      this.fx.emitDustBurst(worldFoot, 4, 0.9);
+    } else if (feedback.pushFootGrounded) {
+      this.pushDustTimer += dt;
+      if (this.pushDustTimer > 0.095) {
+        this.pushDustTimer = 0;
+        const worldFoot = feedback.pushFootLocalPos.clone().applyQuaternion(this.root.quaternion).add(this.root.position);
+        this.fx.emitDustBurst(worldFoot, 2, 0.7);
+      }
+    }
   }
 }

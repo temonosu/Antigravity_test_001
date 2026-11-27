@@ -42,12 +42,12 @@ export class FXSystem {
     this.sparkMesh.frustumCulled = false;
     this.group.add(this.sparkMesh);
 
-    const dustGeo = new THREE.DodecahedronGeometry(0.11, 0);
+    const dustGeo = new THREE.IcosahedronGeometry(0.055, 1);
     const dustMat = new THREE.MeshStandardMaterial({
-      color: '#ebe4d8',
-      roughness: 0.95,
+      color: '#eee7da',
+      roughness: 0.96,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.26,
       depthWrite: false,
     });
     this.dustMesh = new THREE.InstancedMesh(dustGeo, dustMat, this.dustCount);

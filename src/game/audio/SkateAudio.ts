@@ -295,6 +295,45 @@ export class SkateAudio {
     });
   }
 
+  public playPushStep(intensity = 0.7): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+
+    // Soft vulcanized rubber sneaker scuff + concrete contact tap
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(620, now);
+    filter.frequency.exponentialRampToValueAtTime(340, now + 0.085);
+    filter.Q.value = 1.4;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24 * intensity, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.12);
+
+    // Subtle low sneaker heel thump
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(115, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.06);
+    const og = this.ctx.createGain();
+    og.gain.setValueAtTime(0.18 * intensity, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.connect(og);
+    og.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.075);
+  }
+
   public playBail(): void {
     if (!this.initialized || !this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
