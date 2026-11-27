@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AETHER // VJ — Audio-Reactive Three.js &amp; GLSL Visual Engine</title>
+    <meta
+      name="description"
+      content="Real-time audio-reactive Three.js and custom GLSL VJ visual synthesizer with procedural Web Audio synth, microphone input, and drag-and-drop audio analysis."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <main id="app">
+      <!-- Full-bleed WebGL Stage -->
+      <div id="canvas-root" aria-label="Audio-reactive 3D visual canvas"></div>
+
+      <!-- Hidden Audio File Input -->
+      <input
+        id="audio-file-input"
+        type="file"
+        accept="audio/*"
+        hidden
+        aria-label="Upload audio track"
+      />
+
+      <!-- Drag & Drop Overlay -->
+      <div id="drop-overlay" class="drop-overlay" aria-hidden="true">
+        <div class="drop-frame">
+          <span class="drop-kicker">AUDIO INGEST</span>
+          <p class="drop-title">DROP AUDIO FILE TO DRIVE VISUALS</p>
+          <span class="drop-sub">MP3 / WAV / OGG / FLAC</span>
+        </div>
+      </div>
+
+      <!-- HUD Layer -->
+      <div id="hud" class="hud">
+        <!-- Top Status Bar -->
+        <header class="hud-top">
+          <div class="brand-cluster">
+            <h1 class="brand-title">AETHER <span class="brand-slash">//</span> VJ</h1>
+            <span class="divider-v" aria-hidden="true"></span>
+            <span id="active-scene-readout" class="meta-mono">01 SOLARIS CORE</span>
+            <span id="audio-status-readout" class="meta-mono meta-dim">STANDBY · AMBIENT</span>
+          </div>
+
+          <div class="telemetry-cluster">
+            <div class="band-meters" aria-label="Audio frequency band levels">
+              <div class="band-col">
+                <div class="band-track"><div id="meter-sub" class="band-fill"></div></div>
+                <span>SUB</span>
+              </div>
+              <div class="band-col">
+                <div class="band-track"><div id="meter-bass" class="band-fill"></div></div>
+                <span>BAS</span>
+              </div>
+              <div class="band-col">
+                <div class="band-track"><div id="meter-mid" class="band-fill"></div></div>
+                <span>MID</span>
+              </div>
+              <div class="band-col">
+                <div class="band-track"><div id="meter-high" class="band-fill"></div></div>
+                <span>HI</span>
+              </div>
+            </div>
+
+            <span class="divider-v" aria-hidden="true"></span>
+
+            <div class="readout-pair">
+              <span class="readout-label">FPS</span>
+              <span id="fps-readout" class="readout-val">60</span>
+            </div>
+            <div class="readout-pair">
+              <span class="readout-label">BPM</span>
+              <span id="bpm-readout" class="readout-val">128</span>
+            </div>
+
+            <span class="divider-v" aria-hidden="true"></span>
+
+            <button id="btn-params" class="hud-btn hud-btn-ghost" type="button" title="Toggle Parameters [T]">
+              PARAMS
+            </button>
+            <button id="btn-hide-hud" class="hud-btn hud-btn-ghost" type="button" title="Hide HUD [H]">
+              HIDE [H]
+            </button>
+            <button id="btn-fullscreen" class="hud-btn hud-btn-ghost" type="button" title="Toggle Fullscreen [F]">
+              FS
+            </button>
+          </div>
+        </header>
+
+        <!-- Minimal Idle Audio Prompt (disappears when audio starts) -->
+        <section id="launch-prompt" class="launch-prompt" aria-label="Quick start audio">
+          <div class="launch-copy">
+            <span class="launch-label">AUDIO ENGINE READY</span>
+            <span class="launch-hint">内蔵シンセ / マイク / 音楽ファイルドロップでリアルタイム連動</span>
+          </div>
+          <button id="btn-quick-synth" class="hud-btn hud-btn-accent" type="button">
+            START SYNTH [SPACE]
+          </button>
+        </section>
+
+        <!-- Collapsible Parameter Drawer -->
+        <aside id="params-drawer" class="params-drawer" aria-label="Visual parameters">
+          <div class="drawer-header">
+            <span class="drawer-title">ENGINE PARAMETERS</span>
+            <button id="btn-close-params" class="drawer-close" type="button" aria-label="Close parameters">
+              ×
+            </button>
+          </div>
+
+          <div class="param-group">
+            <div class="param-row">
+              <label for="slider-gain">AUDIO GAIN</label>
+              <span id="val-gain" class="param-val">1.15</span>
+            </div>
+            <input id="slider-gain" type="range" min="0.4" max="2.5" step="0.05" value="1.15" />
+          </div>
+
+          <div class="param-group">
+            <div class="param-row">
+              <label for="slider-bloom">BLOOM INTENSITY</label>
+              <span id="val-bloom" class="param-val">0.62</span>
+            </div>
+            <input id="slider-bloom" type="range" min="0.0" max="1.8" step="0.02" value="0.62" />
+          </div>
+
+          <div class="param-group">
+            <div class="param-row">
+              <label for="slider-speed">MOTION VELOCITY</label>
+              <span id="val-speed" class="param-val">1.00</span>
+            </div>
+            <input id="slider-speed" type="range" min="0.2" max="2.2" step="0.05" value="1.0" />
+          </div>
+
+          <div class="param-group">
+            <div class="param-row">
+              <label for="slider-bpm">SYNTH TEMPO (BPM)</label>
+              <span id="val-bpm" class="param-val">128</span>
+            </div>
+            <input id="slider-bpm" type="range" min="85" max="165" step="1" value="128" />
+          </div>
+
+          <div class="param-group">
+            <div class="param-row">
+              <span>KALEIDOSCOPE MIRROR</span>
+            </div>
+            <div id="kaleido-segmented" class="segmented-row" role="group" aria-label="Kaleidoscope segments">
+              <button class="seg-btn is-active" data-kaleido="0" type="button">OFF</button>
+              <button class="seg-btn" data-kaleido="4" type="button">4X</button>
+              <button class="seg-btn" data-kaleido="6" type="button">6X</button>
+              <button class="seg-btn" data-kaleido="8" type="button">8X</button>
+              <button class="seg-btn" data-kaleido="12" type="button">12X</button>
+            </div>
+          </div>
+
+          <div class="param-group param-toggle-row">
+            <label for="toggle-autocut">AUTO CAM CUT (8 BEATS)</label>
+            <input id="toggle-autocut" type="checkbox" checked />
+          </div>
+
+          <div class="shortcut-list">
+            <div class="shortcut-title">KEYBOARD SHORTCUTS</div>
+            <div class="shortcut-grid">
+              <span>1–4</span><span>Switch Scene</span>
+              <span>SPACE</span><span>Toggle Synth</span>
+              <span>G / S / Z</span><span>Glitch / Strobe / Zoom</span>
+              <span>C</span><span>Camera Cut</span>
+              <span>P</span><span>Next Palette</span>
+              <span>H / F</span><span>Hide HUD / Fullscreen</span>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Bottom VJ Console Dock -->
+        <nav class="hud-dock" aria-label="VJ performance console">
+          <!-- Audio Source Selector -->
+          <div class="dock-section">
+            <span class="dock-label">INPUT</span>
+            <div class="btn-row">
+              <button id="btn-src-synth" class="hud-btn" type="button">SYNTH</button>
+              <button id="btn-src-mic" class="hud-btn" type="button">MIC</button>
+              <button id="btn-src-file" class="hud-btn" type="button">FILE</button>
+              <button id="btn-mute" class="hud-btn hud-btn-icon" type="button" title="Mute / Unmute [M]">
+                VOL
+              </button>
+            </div>
+          </div>
+
+          <span class="divider-v" aria-hidden="true"></span>
+
+          <!-- Scene Selector -->
+          <div class="dock-section">
+            <span class="dock-label">SCENES [1–4]</span>
+            <div class="btn-row" role="group" aria-label="Visual scenes">
+              <button class="hud-btn scene-btn is-active" data-scene="solaris" type="button">01 SOLARIS</button>
+              <button class="hud-btn scene-btn" data-scene="tunnel" type="button">02 TUNNEL</button>
+              <button class="hud-btn scene-btn" data-scene="terrain" type="button">03 TERRAIN</button>
+              <button class="hud-btn scene-btn" data-scene="fractal" type="button">04 FRACTAL</button>
+            </div>
+          </div>
+
+          <span class="divider-v hide-md" aria-hidden="true"></span>
+
+          <!-- Live Mini Spectrum Analyzer -->
+          <div class="dock-section spectrum-section hide-md">
+            <span class="dock-label">SPECTRUM</span>
+            <canvas id="spectrum-canvas" width="160" height="32"></canvas>
+          </div>
+
+          <span class="divider-v" aria-hidden="true"></span>
+
+          <!-- Momentary VJ Performance FX Pads -->
+          <div class="dock-section">
+            <span class="dock-label">FX PADS (HOLD)</span>
+            <div class="btn-row">
+              <button id="pad-glitch" class="hud-btn fx-pad" type="button">GLITCH [G]</button>
+              <button id="pad-strobe" class="hud-btn fx-pad" type="button">STROBE [S]</button>
+              <button id="pad-zoom" class="hud-btn fx-pad" type="button">ZOOM [Z]</button>
+              <button id="pad-cut" class="hud-btn" type="button">CUT [C]</button>
+            </div>
+          </div>
+
+          <span class="divider-v" aria-hidden="true"></span>
+
+          <!-- Palette Switcher -->
+          <div class="dock-section">
+            <span class="dock-label">PALETTE [P]</span>
+            <button id="btn-palette" class="hud-btn palette-btn" type="button">
+              <span id="palette-swatch" class="palette-swatch"></span>
+              <span id="palette-code">PAL-01</span>
+            </button>
+          </div>
+        </nav>
+      </div>
+
+      <!-- Subtle Restore Button when HUD is Hidden -->
+      <button id="btn-restore-hud" class="restore-hud-btn" type="button" title="Show HUD [H]">
+        SHOW HUD [H]
+      </button>
+
+      <!-- Toast Message for Mic / File feedback -->
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
