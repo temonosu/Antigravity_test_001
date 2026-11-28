@@ -7,6 +7,7 @@ export interface SkaterAnimInput {
   mode: SkaterMode;
   speed: number;
   pushing: boolean;
+  tucking: boolean;
   powersliding: boolean;
   steer: number;
   ollieCharge: number; // 0..1
@@ -731,15 +732,16 @@ export class SkaterModel {
     this.bodyPivot.rotation.z = THREE.MathUtils.lerp(this.bodyPivot.rotation.z, 0, lerpRate);
 
     // --- 1. Biomechanical Push Cycle Progression ---
-    const wantsPush = a.mode === 'ground' && a.pushing && a.ollieCharge < 0.05 && !a.powersliding;
+    const wantsPush =
+      a.mode === 'ground' && a.pushing && !a.tucking && a.ollieCharge < 0.05 && !a.powersliding;
     if (wantsPush) {
-      this.pushBlend = Math.min(1, this.pushBlend + dt * 6.5);
-      // Stride frequency adapts naturally to rolling speed (1.25 - 1.75 pushes/sec)
-      const cadence = 1.28 + Math.min(0.45, a.speed * 0.028);
+      this.pushBlend = Math.min(1, this.pushBlend + dt * 6.8);
+      // Stride frequency adapts naturally to rolling speed (1.28 - 1.78 pushes/sec)
+      const cadence = 1.32 + Math.min(0.45, a.speed * 0.028);
       this.pushPhase = (this.pushPhase + dt * cadence) % 1.0;
     } else {
-      // Smoothly finish/retract foot back onto tail when player stops pushing
-      this.pushBlend = Math.max(0, this.pushBlend - dt * 7.5);
+      // Smoothly finish/retract foot back onto tail when player stops pushing or drops into aero-tuck
+      this.pushBlend = Math.max(0, this.pushBlend - dt * 8.2);
       if (this.pushBlend <= 0.01) {
         this.pushPhase = 0;
       }
@@ -766,21 +768,20 @@ export class SkaterModel {
         const ease = t * t * (3 - 2 * t);
         pushFootZ = THREE.MathUtils.lerp(-0.1, -0.34, ease);
         pushFootY = THREE.MathUtils.lerp(SOLE_HEIGHT + 0.13, SOLE_HEIGHT, ease);
-        pushFootPitch = THREE.MathUtils.lerp(0.24, 0.12, ease); // slight heel-first approach
+        pushFootPitch = THREE.MathUtils.lerp(0.24, 0.12, ease);
         pushDip = ease * 0.11;
         pushArmSwing = THREE.MathUtils.lerp(0.65, -0.55, ease);
       } else if (p < 0.54) {
         // ACTIVE GROUNDED CONCRETE PUSH STROKE!
         const t = (p - 0.14) / 0.4;
         pushFootGrounded = this.pushBlend > 0.45;
-        // Foot sweeps backward along concrete matching ground travel; LOCKED at exact concrete y = SOLE_HEIGHT!
         pushFootZ = THREE.MathUtils.lerp(-0.34, 0.56, t);
         pushFootY = SOLE_HEIGHT;
-        // Natural anatomical ankle roll: flat plant (0) -> strong toe-off push (-0.42 rad) at end of stroke!
-        pushFootPitch = t < 0.45 ? THREE.MathUtils.lerp(0.08, 0.0, t / 0.45) : THREE.MathUtils.lerp(0.0, -0.46, (t - 0.45) / 0.55);
-        // Deepest CoG squat right through mid-stance for genuine grounded weight transfer!
+        pushFootPitch =
+          t < 0.45
+            ? THREE.MathUtils.lerp(0.08, 0.0, t / 0.45)
+            : THREE.MathUtils.lerp(0.0, -0.46, (t - 0.45) / 0.55);
         pushDip = 0.11 + Math.sin(t * Math.PI) * 0.055;
-        // Peak forward thrust impulse during the middle/rear of concrete stroke!
         pushThrust = Math.sin(t * Math.PI) * this.pushBlend;
         pushArmSwing = THREE.MathUtils.lerp(-0.55, 0.85, t);
       } else if (p < 0.74) {
@@ -790,7 +791,7 @@ export class SkaterModel {
         pushFootZ = THREE.MathUtils.lerp(0.56, 0.44, ease);
         pushFootY = THREE.MathUtils.lerp(SOLE_HEIGHT, SOLE_HEIGHT + 0.23, ease);
         pushFootPitch = THREE.MathUtils.lerp(-0.46, -0.22, ease);
-        pushDip = THREE.MathUtils.lerp(0.11, 0.03, ease); // Athletic upward CoG rebound!
+        pushDip = THREE.MathUtils.lerp(0.11, 0.03, ease);
         pushArmSwing = THREE.MathUtils.lerp(0.85, 0.55, ease);
       } else {
         // Recovery swing forward to plant again
@@ -811,13 +812,21 @@ export class SkaterModel {
     this.pushFootLocalPos.set(pushFootX, 0.02, pushFootZ);
 
     // --- 3. Center-of-Gravity (CoG) Biomechanics ---
-    const speedFactor = Math.min(1, a.speed / 15);
-    const carveLean = a.mode === 'ground' ? a.steer * (0.08 + speedFactor * 0.16) : 0;
+    const speedFactor = Math.min(1, a.speed / 16);
+    // Deeper physical hip/torso lean into high-speed downhill carves!
+    const carveLean = a.mode === 'ground' ? a.steer * (0.11 + speedFactor * 0.21) : 0;
+    const tuckAmt = a.mode === 'ground' && a.tucking && !a.powersliding ? 1 : 0;
 
-    // Base CoG height (pelvis) driven by athletic squat, crouch, landing shock absorption, and push knee bend
+    // Base CoG height (pelvis) driven by athletic squat, aero-tuck, landing shock absorption, & push bend
     let targetCogX = -carveLean;
-    let targetCogY = 0.91 - a.ollieCharge * 0.27 - a.landCompress * 0.22 - pushDip * this.pushBlend;
-    let targetCogZ = 0.02 + a.ollieCharge * 0.06 + a.landCompress * 0.05;
+    let targetCogY =
+      0.91 -
+      a.ollieCharge * 0.27 -
+      a.landCompress * 0.28 -
+      tuckAmt * 0.22 -
+      Math.abs(carveLean) * 0.28 -
+      pushDip * this.pushBlend;
+    let targetCogZ = 0.02 + a.ollieCharge * 0.06 + a.landCompress * 0.07 - tuckAmt * 0.08;
 
     // During pushing, shift CoG cleanly over the standing front foot (-Z, slightly -X) for real single-leg balance!
     if (this.pushBlend > 0.01) {
@@ -826,22 +835,19 @@ export class SkaterModel {
     }
 
     if (a.powersliding && a.mode === 'ground') {
-      // Lean CoG low and back against deceleration inertia!
-      targetCogY = 0.72;
-      targetCogZ = 0.14;
-      targetCogX = a.steer >= 0 ? -0.14 : 0.14;
+      // Lean CoG low and back against heavy deceleration G-force!
+      targetCogY = 0.68;
+      targetCogZ = 0.16;
+      targetCogX = a.steer >= 0 ? -0.18 : 0.18;
     } else if (a.mode === 'manual') {
-      // Shift CoG directly over rear truck (+Z) so tail balance is physically plausible!
       targetCogY = 0.84;
       targetCogZ = 0.19 - a.balance * 0.06;
       targetCogX = a.balance * 0.09;
     } else if (a.mode === 'grind') {
-      // Low locked athletic grind stance centered over rail with subtle lateral balance sway
-      targetCogY = 0.77;
-      targetCogX = a.balance * 0.12;
+      targetCogY = 0.75;
+      targetCogX = a.balance * 0.13;
       targetCogZ = 0.03;
     } else if (a.mode === 'air') {
-      // Mid-air CoG rises slightly while knees tuck up beneath chest
       targetCogY = a.trickKind === 'grab' ? 0.78 : 0.96;
       targetCogX = 0;
       targetCogZ = 0;
@@ -849,56 +855,55 @@ export class SkaterModel {
 
     // Subtle concrete rolling cadence vibration
     if (a.mode === 'ground' && this.pushBlend < 0.2) {
-      targetCogY += Math.sin(a.time * 8.5) * 0.008 * speedFactor;
+      targetCogY += Math.sin(a.time * 10.5) * 0.008 * speedFactor;
     }
 
-    this.cogPos.lerp(new THREE.Vector3(targetCogX, targetCogY, targetCogZ), Math.min(1, dt * 15));
+    this.cogPos.lerp(new THREE.Vector3(targetCogX, targetCogY, targetCogZ), Math.min(1, dt * 13));
     this.pelvis.position.copy(this.cogPos);
 
     // Pelvis / torso stance orientation (-Z is nose forward; model local front is +Z -> yaw ~PI faces forward)
-    let targetStanceYaw = Math.PI * 0.58; // Natural regular sideways cruise stance
+    let targetStanceYaw = Math.PI * 0.58;
     if (this.pushBlend > 0.05) {
       targetStanceYaw = THREE.MathUtils.lerp(targetStanceYaw, Math.PI * 0.96, this.pushBlend);
+    } else if (tuckAmt > 0.5) {
+      targetStanceYaw = Math.PI * 0.84; // Aerodynamic forward-angled downhill racing stance!
     } else if (a.mode === 'grind' && a.boardslide) {
-      targetStanceYaw = Math.PI * 0.92; // Chest opens toward rail travel during boardslides!
+      targetStanceYaw = Math.PI * 0.92;
     } else if (a.powersliding) {
-      targetStanceYaw = Math.PI * 0.44;
+      targetStanceYaw = Math.PI * 0.42;
     }
     this.pelvis.rotation.y = THREE.MathUtils.lerp(this.pelvis.rotation.y, targetStanceYaw, lerpRate);
     this.pelvis.rotation.z = THREE.MathUtils.lerp(
       this.pelvis.rotation.z,
-      a.mode === 'grind' || a.mode === 'manual' ? -a.balance * 0.16 : -carveLean * 0.85,
+      a.mode === 'grind' || a.mode === 'manual' ? -a.balance * 0.16 : -carveLean * 1.05,
       lerpRate
     );
 
-    // Spine & chest counter-pitch (keeps CoG balanced over feet when squatting or pushing!)
-    let spinePitch = 0.14 + a.ollieCharge * 0.45 + a.landCompress * 0.34;
+    // Spine & chest counter-pitch (keeps CoG balanced over feet when squatting, tucking, or pushing!)
+    let spinePitch = 0.14 + a.ollieCharge * 0.45 + a.landCompress * 0.42 + tuckAmt * 0.46;
     if (this.pushBlend > 0.05) {
       spinePitch = THREE.MathUtils.lerp(spinePitch, 0.34 + pushDip * 0.8, this.pushBlend);
     } else if (a.mode === 'air' && a.trickKind === 'grab') {
       spinePitch = 0.62;
     } else if (a.mode === 'grind') {
-      spinePitch = 0.3;
+      spinePitch = 0.32;
     } else if (a.mode === 'manual') {
       spinePitch = 0.12 - a.balance * 0.15;
     }
 
     const spineRoll =
-      a.mode === 'grind' || a.mode === 'manual'
-        ? a.balance * 0.36
-        : -carveLean * 0.7;
+      a.mode === 'grind' || a.mode === 'manual' ? a.balance * 0.36 : -carveLean * 0.92;
 
     this.spine.rotation.x = THREE.MathUtils.lerp(this.spine.rotation.x, spinePitch * 0.55, lerpRate);
     this.chest.rotation.x = THREE.MathUtils.lerp(this.chest.rotation.x, spinePitch * 0.45, lerpRate);
     this.spine.rotation.z = THREE.MathUtils.lerp(this.spine.rotation.z, spineRoll, lerpRate);
-    // Subtle counter-twist of chest during push stroke
     const chestTwist = this.pushBlend > 0.05 ? -pushArmSwing * 0.24 * this.pushBlend : 0;
     this.chest.rotation.y = THREE.MathUtils.lerp(this.chest.rotation.y, chestTwist, lerpRate);
 
     // Head always tracks cleanly down the skating line (-Z)!
     const headLookYaw = Math.PI - targetStanceYaw - chestTwist * 0.6;
     this.head.rotation.y = THREE.MathUtils.lerp(this.head.rotation.y, headLookYaw * 0.9, lerpRate);
-    this.head.rotation.x = THREE.MathUtils.lerp(this.head.rotation.x, -spinePitch * 0.52, lerpRate);
+    this.head.rotation.x = THREE.MathUtils.lerp(this.head.rotation.x, -spinePitch * 0.58, lerpRate);
 
     // --- 4. Compute Exact Foot Targets for 2-Bone Analytical Leg IK ---
     // Front foot (Left) = planted solidly over front truck bolts (-Z = -0.20)
@@ -1039,10 +1044,18 @@ export class SkaterModel {
       rArmX = -0.25;
       lElbowX = -0.35;
       rElbowX = -0.35;
+    } else if (tuckAmt > 0.5) {
+      // Aerodynamic downhill longboard speed-tuck: hands tucked tightly back/against thighs!
+      lArmX = -0.45;
+      rArmX = -0.45;
+      lArmZ = -0.14 - carveLean * 0.85;
+      rArmZ = 0.14 - carveLean * 0.85;
+      lElbowX = -1.15;
+      rElbowX = -1.15;
     } else {
-      // Subtle carving counterbalance arms
-      lArmZ -= carveLean * 1.4;
-      rArmZ -= carveLean * 1.4;
+      // Expressive carving counterbalance arms
+      lArmZ -= carveLean * 1.65;
+      rArmZ -= carveLean * 1.65;
     }
 
     this.leftShoulder.rotation.x = THREE.MathUtils.lerp(this.leftShoulder.rotation.x, lArmX, lerpRate);

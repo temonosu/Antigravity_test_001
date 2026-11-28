@@ -299,7 +299,8 @@ export class SkateGame {
 
       const stickForward = this.stickY < -0.22;
       const stickBrake = this.stickY > 0.48;
-      const analogSteer = Math.abs(this.stickX) > 0.08 ? -this.stickX : 0;
+      const rawStickX = Math.abs(this.stickX) > 0.06 ? -this.stickX : 0;
+      const analogSteer = Math.sign(rawStickX) * Math.pow(Math.abs(rawStickX), 1.32);
 
       const input: ControlInput = {
         forward: this.keys.has('KeyW') || this.keys.has('ArrowUp') || stickForward,
@@ -362,7 +363,8 @@ export class SkateGame {
         this.skater.mode,
         this.skater.ollieCharge,
         this.skater.getSteerSmoothed(),
-        boosting
+        boosting,
+        this.skater.isTucking()
       );
 
       this.composer.render();

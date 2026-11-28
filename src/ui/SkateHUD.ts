@@ -158,6 +158,9 @@ export class SkateHUD {
       this.stickPointerId = null;
       this.game.setAnalogStick(0, 0);
       stickBase?.classList.remove('is-active');
+      if (stickBase) {
+        stickBase.style.transform = 'translate3d(0px, 0px, 0px)';
+      }
       if (stickKnob) {
         stickKnob.style.transform = 'translate3d(0px, 0px, 0px)';
       }
@@ -170,9 +173,15 @@ export class SkateHUD {
         this.stickPointerId = e.pointerId;
         stickZone.setPointerCapture(e.pointerId);
 
-        const rect = stickBase.getBoundingClientRect();
-        this.stickOriginX = rect.left + rect.width * 0.5;
-        this.stickOriginY = rect.top + rect.height * 0.5;
+        // True floating thumb anchor: wherever your left thumb lands becomes neutral center!
+        const baseRect = stickBase.getBoundingClientRect();
+        const neutralCx = baseRect.left + baseRect.width * 0.5;
+        const neutralCy = baseRect.top + baseRect.height * 0.5;
+        const shiftX = Math.max(-36, Math.min(44, e.clientX - neutralCx));
+        const shiftY = Math.max(-44, Math.min(28, e.clientY - neutralCy));
+        stickBase.style.transform = `translate3d(${shiftX}px, ${shiftY}px, 0px)`;
+        this.stickOriginX = neutralCx + shiftX;
+        this.stickOriginY = neutralCy + shiftY;
         stickBase.classList.add('is-active');
 
         const dx = e.clientX - this.stickOriginX;

@@ -1839,17 +1839,19 @@ export class SkatePark {
     }
 
     const cx = this.getRoadCenterX(pos.z);
-    const halfCorridor = pos.z < -COURSE_LENGTH ? 24.0 : ROAD_HALF_W - 0.75;
+    const halfCorridor = pos.z < -COURSE_LENGTH ? 24.0 : ROAD_HALF_W - 0.85;
     const minX = cx - halfCorridor;
     const maxX = cx + halfCorridor;
 
-    if (pos.x < minX) {
-      pos.x = minX;
-      if (vel.x < 0) vel.x = Math.abs(vel.x) * 0.28;
-      hitWall = true;
-    } else if (pos.x > maxX) {
-      pos.x = maxX;
-      if (vel.x > 0) vel.x = -Math.abs(vel.x) * 0.28;
+    if (pos.x < minX || pos.x > maxX) {
+      const side = pos.x < minX ? -1 : 1;
+      pos.x = side < 0 ? minX : maxX;
+      const roadFwd = this.getRoadForwardXZ(pos.z);
+      const spd = Math.hypot(vel.x, vel.z) * 0.94;
+      const along = Math.max(0.25, vel.x * roadFwd.x + vel.z * roadFwd.z);
+      const targetSpd = Math.min(spd, Math.max(along * 0.96, spd * 0.85));
+      vel.x = roadFwd.x * targetSpd - side * 1.4;
+      vel.z = roadFwd.z * targetSpd;
       hitWall = true;
     }
 
