@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { SkateAudio } from './audio/SkateAudio';
 import { CameraRig } from './CameraRig';
 import { FXSystem } from './FXSystem';
@@ -9,6 +13,9 @@ import type { CameraMode, GameTelemetry } from './types';
 export class SkateGame {
   private readonly container: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly composer: EffectComposer;
+  private readonly bloomPass: UnrealBloomPass;
+  private readonly envRenderTarget: THREE.WebGLRenderTarget;
   private readonly scene: THREE.Scene;
   private readonly cameraRig: CameraRig;
   private readonly park: SkatePark;
@@ -56,17 +63,22 @@ export class SkateGame {
       antialias: !this.isCoarseTouch,
       powerPreference: 'high-performance',
     });
-    const maxDpr = this.isCoarseTouch ? 1.65 : 2;
+    const maxDpr = this.isCoarseTouch ? 1.5 : 2;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.01;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2('#ffd7b3', 0.0034);
+    this.scene.fog = new THREE.FogExp2('#f5c9a4', 0.00185);
+
+    // Build rich procedural Golden-Hour Coastal IBL for metallic rails, glass storefronts, cars & asphalt sheen!
+    this.envRenderTarget = this.buildCoastalEnvironmentMap();
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.72;
 
     this.setupLighting();
 
@@ -78,7 +90,31 @@ export class SkateGame {
 
     this.scene.add(this.park.group);
     this.scene.add(this.skater.root);
+    this.scene.add(this.skater.contactShadow);
     this.scene.add(this.fx.group);
+
+    // HDR Selective Bloom Post-Processing Pipeline (linear HDR -> half-res UnrealBloom -> ACES Filmic OutputPass!)
+    const renderTarget = new THREE.WebGLRenderTarget(width, height, {
+      type: THREE.HalfFloatType,
+      samples: this.isCoarseTouch ? 0 : 2,
+    });
+    this.composer = new EffectComposer(this.renderer, renderTarget);
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    this.composer.setSize(width, height);
+
+    const renderPass = new RenderPass(this.scene, this.cameraRig.camera);
+    this.composer.addPass(renderPass);
+
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5))),
+      this.isCoarseTouch ? 0.22 : 0.28, // crisp selective bloom on neon rails, rings, lights & sparks
+      0.38, // focused smooth glow radius
+      1.08 // strict HDR threshold so sunlit walls & signs stay ultra-crisp!
+    );
+    this.composer.addPass(this.bloomPass);
+
+    const outputPass = new OutputPass();
+    this.composer.addPass(outputPass);
 
     this.boundResize = () => this.handleResize();
     this.boundKeyDown = (e: KeyboardEvent) => this.handleKeyDown(e);
@@ -89,13 +125,68 @@ export class SkateGame {
     window.addEventListener('keyup', this.boundKeyUp);
   }
 
+  /**
+   * Generates a crisp PMREM cube environment capturing the golden coastal sun,
+   * azure sky dome, turquoise bay reflection, and warm peach street bounce.
+   */
+  private buildCoastalEnvironmentMap(): THREE.WebGLRenderTarget {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    pmrem.compileEquirectangularShader();
+
+    const envScene = new THREE.Scene();
+
+    // Gradient sky + warm bounce sphere
+    const domeGeo = new THREE.SphereGeometry(20, 24, 16);
+    const domeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          vec3 zenith = vec3(0.10, 0.45, 0.85);
+          vec3 horizon = vec3(1.0, 0.80, 0.60);
+          vec3 ground = vec3(0.42, 0.34, 0.32);
+          vec3 col = d.y >= 0.0
+            ? mix(horizon, zenith, smoothstep(0.0, 0.65, d.y))
+            : mix(horizon * 0.72, ground, smoothstep(0.0, 0.55, -d.y));
+
+          // Radiant golden sun reflection hot-spot
+          vec3 sunDir = normalize(vec3(-0.28, 0.24, -0.93));
+          float s = max(dot(d, sunDir), 0.0);
+          col += vec3(3.2, 2.5, 1.6) * pow(s, 36.0);
+
+          // Cool turquoise ocean specular accent on opposite horizon
+          vec3 bayDir = normalize(vec3(0.45, -0.05, 0.85));
+          float b = max(dot(d, bayDir), 0.0);
+          col += vec3(0.12, 0.75, 0.92) * pow(b, 8.0) * 0.65;
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    envScene.add(new THREE.Mesh(domeGeo, domeMat));
+
+    const envRT = pmrem.fromScene(envScene, 0.025);
+    domeGeo.dispose();
+    domeMat.dispose();
+    pmrem.dispose();
+    return envRT;
+  }
+
   private setupLighting(): void {
-    // Bright sunlit coastal sky + warm street bounce light for vibrant pop-art colors
-    const hemi = new THREE.HemisphereLight('#d9f2ff', '#ffcaa6', 1.08);
+    // Bright sunlit coastal sky + warm street bounce light
+    const hemi = new THREE.HemisphereLight('#cceeff', '#ffb88c', 0.95);
     this.scene.add(hemi);
 
-    // Crisp warm sun casting vivid shadows across buildings, rooftops, and crosswalks
-    const sun = new THREE.DirectionalLight('#fff2d6', 2.25);
+    // Crisp golden-hour sun casting vivid shadows across buildings, vehicles, and street
+    const sun = new THREE.DirectionalLight('#fff0cf', 2.35);
     sun.position.set(-48, 86, -42);
     sun.castShadow = true;
     const shadowRes = this.isCoarseTouch ? 1024 : 2048;
@@ -106,14 +197,14 @@ export class SkateGame {
     sun.shadow.camera.right = 56;
     sun.shadow.camera.top = 56;
     sun.shadow.camera.bottom = -56;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.03;
+    sun.shadow.bias = -0.00045;
+    sun.shadow.normalBias = 0.032;
     this.scene.add(sun);
     this.scene.add(sun.target);
     this.sunLight = sun;
 
-    // Cool turquoise coastal rim fill light
-    const rim = new THREE.DirectionalLight('#7ce7ff', 0.58);
+    // Cool turquoise coastal rim fill light for clean 3D silhouette separation
+    const rim = new THREE.DirectionalLight('#6ee5ff', 0.68);
     rim.position.set(42, 24, 48);
     this.scene.add(rim);
   }
@@ -206,10 +297,8 @@ export class SkateGame {
         this.fpsTimer = 0;
       }
 
-      // Stick pushed upward (-Y < -0.22) accelerates smoothly; pulled down (+Y > 0.48) brakes/powerslides!
       const stickForward = this.stickY < -0.22;
       const stickBrake = this.stickY > 0.48;
-      // Steer left is positive (+1), steer right is negative (-1) -> invert stickX
       const analogSteer = Math.abs(this.stickX) > 0.08 ? -this.stickX : 0;
 
       const input: ControlInput = {
@@ -240,6 +329,20 @@ export class SkateGame {
       this.park.updateProps(delta, this.elapsed);
       this.skater.update(delta, this.elapsed, input, this.started);
       this.park.setSkyCenter(this.skater.position);
+
+      const fwd = this.skater.getForwardDir();
+      const horizSpeed = this.skater.getHorizontalSpeed();
+      const boosting = this.skater.boostTimer > 0;
+
+      this.fx.updateSkaterAtmosphere(
+        delta,
+        this.skater.position,
+        fwd,
+        horizSpeed,
+        boosting,
+        this.skater.mode === 'grind',
+        this.skater.isTricking()
+      );
       this.fx.update(delta);
 
       // Keep crisp dynamic shadows following the skater all 600m down Solar Hills!
@@ -250,24 +353,25 @@ export class SkateGame {
       );
       this.sunLight.target.position.copy(this.skater.position);
 
-      const fwd = this.skater.getForwardDir();
       this.cameraRig.update(
         delta,
         this.started,
         this.skater.position,
         fwd,
-        this.skater.getHorizontalSpeed(),
+        horizSpeed,
         this.skater.mode,
-        this.skater.ollieCharge
+        this.skater.ollieCharge,
+        this.skater.getSteerSmoothed(),
+        boosting
       );
 
-      this.renderer.render(this.scene, this.cameraRig.camera);
+      this.composer.render();
 
       this.onTelemetry({
         started: this.started,
         score: this.skater.score,
         bestCombo: this.skater.bestCombo,
-        speedKmh: Math.round(this.skater.getHorizontalSpeed() * 3.2),
+        speedKmh: Math.round(horizSpeed * 3.2),
         mode: this.skater.mode,
         ollieCharge: this.skater.ollieCharge,
         comboScore: this.skater.comboScore,
@@ -278,7 +382,7 @@ export class SkateGame {
         showBalance: this.skater.mode === 'grind' || this.skater.mode === 'manual',
         ringsCollected: this.skater.ringsCollected,
         totalRings: this.park.flowRings.length,
-        boosting: this.skater.boostTimer > 0,
+        boosting,
         raceTime: this.skater.raceTime,
         courseProgress: this.skater.courseProgress,
         sector: this.skater.sector,
@@ -334,9 +438,13 @@ export class SkateGame {
   private handleResize(): void {
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
-    const maxDpr = this.isCoarseTouch ? 1.65 : 2;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    const maxDpr = this.isCoarseTouch ? 1.5 : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height);
+    this.composer.setPixelRatio(dpr);
+    this.composer.setSize(width, height);
+    this.bloomPass.resolution.set(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5)));
     this.cameraRig.resize(width / height);
   }
 
@@ -346,6 +454,8 @@ export class SkateGame {
     window.removeEventListener('keydown', this.boundKeyDown);
     window.removeEventListener('keyup', this.boundKeyUp);
     this.audio.dispose();
+    this.envRenderTarget.dispose();
+    this.composer.dispose();
     this.renderer.dispose();
   }
 }

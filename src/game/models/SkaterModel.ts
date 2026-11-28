@@ -385,6 +385,13 @@ export class SkaterModel {
     headband.position.set(0, 0.198, 0);
     this.head.add(headband);
 
+    const ledAccentMat = new THREE.MeshStandardMaterial({
+      color: '#00f0ff',
+      emissive: '#00d8f0',
+      emissiveIntensity: 1.35,
+      roughness: 0.2,
+    });
+
     for (const side of [-1, 1]) {
       const cup = this.shadowMesh(new THREE.CylinderGeometry(0.046, 0.044, 0.038, 14), headphoneMat);
       cup.rotation.z = Math.PI / 2;
@@ -396,7 +403,7 @@ export class SkaterModel {
       pad.position.set(side * 0.115, 0.17, 0);
       this.head.add(pad);
 
-      const cupRing = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.005, 6, 14), orangeMat);
+      const cupRing = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.0055, 6, 14), ledAccentMat);
       cupRing.rotation.y = Math.PI / 2;
       cupRing.position.set(side * 0.154, 0.17, 0);
       this.head.add(cupRing);

@@ -18,6 +18,7 @@ export class CameraRig {
 
   private shakeIntensity = 0;
   private titleOrbitAngle = 0.4;
+  private smoothBank = 0;
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(58, aspect, 0.1, 950);
@@ -51,7 +52,9 @@ export class CameraRig {
     headingDir: THREE.Vector3,
     speed: number,
     skaterMode: SkaterMode,
-    ollieCharge: number
+    ollieCharge: number,
+    steer = 0,
+    boosting = false
   ): void {
     const dt = Math.min(delta, 0.05);
 
@@ -89,7 +92,6 @@ export class CameraRig {
     let sideOffset = 0;
 
     if (this.mode === 'filmer') {
-      // Iconic low-angle wide fisheye skate video filmer perspective!
       dist = 3.75;
       height = 1.05;
       baseFov = 74;
@@ -124,13 +126,11 @@ export class CameraRig {
       .addScaledVector(this.smoothForward, lookAhead);
     desiredLook.y = targetPos.y + (this.mode === 'filmer' ? 0.92 : 1.15);
 
-    // Smooth critically damped tracking
     const posLerp = Math.min(1, dt * 8.5);
     const lookLerp = Math.min(1, dt * 11.5);
     this.currentPos.lerp(desiredPos, posLerp);
     this.currentLook.lerp(desiredLook, lookLerp);
 
-    // Decay & apply micro-shake (landings, rail lock, continuous grind vibration)
     if (skaterMode === 'grind') {
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.045);
     }
@@ -148,12 +148,19 @@ export class CameraRig {
     this.camera.position.copy(this.currentPos).add(shakeVec);
     this.camera.lookAt(this.currentLook);
 
-    // Speed-reactive FOV push + portrait mobile aspect compensation
-    const speedFov = Math.min(12, (speed / 22) * 11);
+    // Subtle dynamic horizon banking when carving downhill curves!
+    const bankTarget = -steer * Math.min(1, speed / 16) * 0.048;
+    this.smoothBank += (bankTarget - this.smoothBank) * Math.min(1, dt * 7);
+    if (Math.abs(this.smoothBank) > 0.0005) {
+      this.camera.rotateZ(this.smoothBank);
+    }
+
+    // Speed-reactive FOV push + turbo boost kick + portrait mobile aspect compensation
+    const speedFov = Math.min(13, (speed / 22) * 11.5) + (boosting ? 5.5 : 0);
     const portraitBoost = this.camera.aspect < 0.95 ? Math.min(16, (0.95 - this.camera.aspect) * 34) : 0;
     const targetFov = baseFov + speedFov + portraitBoost;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6.5);
       this.camera.updateProjectionMatrix();
     }
   }

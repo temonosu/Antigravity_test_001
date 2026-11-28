@@ -5,6 +5,7 @@ import type { FXSystem } from './FXSystem';
 import { SkateboardModel } from './models/SkateboardModel';
 import { SkaterModel } from './models/SkaterModel';
 import { COURSE_LENGTH, type SkatePark } from './models/SkatePark';
+import { createContactShadowTexture } from './textures';
 import type { ComboEvent, RailSegment, SkaterMode, TrickKind } from './types';
 
 export interface ControlInput {
@@ -34,6 +35,8 @@ export class SkaterController {
   public readonly root = new THREE.Group();
   public readonly board = new SkateboardModel();
   public readonly skater = new SkaterModel();
+  public readonly contactShadow: THREE.Mesh;
+  private readonly contactShadowMat: THREE.MeshBasicMaterial;
 
   public readonly position = new THREE.Vector3(0, 42, 2.0);
   public readonly velocity = new THREE.Vector3(0, 0, 0);
@@ -116,6 +119,17 @@ export class SkaterController {
     this.fx = fx;
     this.cameraRig = cameraRig;
 
+    this.contactShadowMat = new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    });
+    const shadowGeo = new THREE.PlaneGeometry(0.95, 1.45);
+    shadowGeo.rotateX(-Math.PI / 2);
+    this.contactShadow = new THREE.Mesh(shadowGeo, this.contactShadowMat);
+    this.contactShadow.renderOrder = 2;
+
     this.root.add(this.board.root);
     this.root.add(this.skater.root);
     this.reset();
@@ -142,6 +156,7 @@ export class SkaterController {
     this.finished = false;
     this.finishRank = 'A';
     this.park.resetCourseItems();
+    this.fx.resetTrails(this.position);
 
     this.comboScore = 0;
     this.comboMultiplier = 0;
@@ -164,6 +179,14 @@ export class SkaterController {
 
   public getHorizontalSpeed(): number {
     return Math.hypot(this.velocity.x, this.velocity.z);
+  }
+
+  public getSteerSmoothed(): number {
+    return this.steerSmoothed;
+  }
+
+  public isTricking(): boolean {
+    return this.mode === 'air' && !this.trickCompleted;
   }
 
   public update(delta: number, time: number, input: ControlInput, active: boolean): void {
@@ -897,6 +920,23 @@ export class SkaterController {
 
     this.root.position.copy(this.position);
     this.root.quaternion.multiplyQuaternions(this.alignQuat, this.yawQuat);
+
+    // Project soft grounded contact shadow onto the exact surface directly below the skateboard!
+    const groundBelow = this.park.sampleSurface(this.position.x, this.position.z, this.position.y + 0.35);
+    const altitude = Math.max(0, this.position.y - groundBelow.height);
+    this.contactShadow.position.set(this.position.x, groundBelow.height + 0.032, this.position.z);
+    const qShadowAlign = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      groundBelow.normal
+    );
+    const qShadowYaw = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      this.headingYaw + this.powerslideAngle
+    );
+    this.contactShadow.quaternion.multiplyQuaternions(qShadowAlign, qShadowYaw);
+    const altScale = 1 / (1 + altitude * 0.28);
+    this.contactShadow.scale.set(altScale, 1, altScale);
+    this.contactShadowMat.opacity = Math.max(0.08, 0.72 * altScale);
 
     if (this.mode === 'manual') {
       this.manualPitch = THREE.MathUtils.lerp(this.manualPitch, 0.28 + this.balance * 0.08, Math.min(1, dt * 12));

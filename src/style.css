@@ -53,6 +53,48 @@ body,
   height: 100%;
 }
 
+/* Dynamic High-Speed Arcade Radial Vignette & Boost Lines */
+.speed-lines {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(255, 250, 240, 0.24) 0deg 0.7deg,
+      transparent 0.7deg 7.5deg
+    ),
+    radial-gradient(
+      circle at 50% 50%,
+      transparent 44%,
+      rgba(255, 110, 40, 0.14) 84%,
+      rgba(0, 224, 240, 0.22) 100%
+    );
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 46%, black 88%);
+  mask-image: radial-gradient(circle at 50% 50%, transparent 46%, black 88%);
+  transition: opacity 220ms ease;
+}
+
+.speed-lines.is-fast {
+  opacity: 0.42;
+}
+
+.speed-lines.is-boosting {
+  opacity: 0.88;
+  animation: speedPulse 160ms linear infinite alternate;
+}
+
+@keyframes speedPulse {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.03);
+  }
+}
+
 /* Title Overlay */
 .title-overlay {
   position: fixed;
@@ -155,12 +197,24 @@ body,
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
-  width: min(360px, calc(100vw - 24px));
+  width: min(320px, calc(100vw - 24px));
   background: var(--surface);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--border);
   border-radius: 99px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
+}
+
+@media (min-width: 1080px) {
+  .race-progress-bar {
+    position: fixed;
+    top: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    width: 280px;
+  }
 }
 
 .race-sector,

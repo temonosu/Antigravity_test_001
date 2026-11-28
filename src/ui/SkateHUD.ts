@@ -12,6 +12,7 @@ export class SkateHUD {
   private readonly finishRings: HTMLElement;
 
   private readonly hudEl: HTMLElement;
+  private readonly speedLines: HTMLElement;
   private readonly scoreVal: HTMLElement;
   private readonly ringsVal: HTMLElement;
   private readonly timeVal: HTMLElement;
@@ -56,6 +57,7 @@ export class SkateHUD {
     this.finishRings = document.getElementById('finish-rings')!;
 
     this.hudEl = document.getElementById('hud')!;
+    this.speedLines = document.getElementById('speed-lines')!;
     this.scoreVal = document.getElementById('score-val')!;
     this.ringsVal = document.getElementById('rings-val')!;
     this.timeVal = document.getElementById('time-val')!;
@@ -274,6 +276,8 @@ export class SkateHUD {
     this.timeVal.textContent = this.formatTime(t.raceTime);
     this.speedVal.innerHTML = `${t.speedKmh} <small>KM/H</small>`;
     this.speedVal.classList.toggle('is-boosting', t.boosting);
+    this.speedLines.classList.toggle('is-boosting', t.boosting);
+    this.speedLines.classList.toggle('is-fast', !t.boosting && t.speedKmh >= 58);
     this.camLabel.textContent = t.cameraMode.toUpperCase();
     this.btnMute.textContent = t.muted ? 'SFX OFF' : 'SFX ON';
 
